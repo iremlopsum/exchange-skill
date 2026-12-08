@@ -50,8 +50,11 @@ button,input,textarea{font:inherit;color:inherit}
 .msg.right{margin-left:auto;grid-template-columns:minmax(0,1fr) 28px}
 .msg>.av{width:28px;height:28px;font-size:12px;align-self:end;margin-bottom:34px}
 .msg.right>.av{grid-column:2;grid-row:1}
-.msg.right .stack{grid-column:1;grid-row:1;display:flex;flex-direction:column;align-items:flex-end}
-.stack{min-width:0}
+.msg.right .stack{grid-column:1;grid-row:1;align-items:flex-end}
+/* Both sides shrink to fit their text and never grow past the column; wide code scrolls inside. */
+.stack{min-width:0;display:flex;flex-direction:column;align-items:flex-start}
+.stack>.bubble{max-width:100%;min-width:0}
+.bubble pre{max-width:100%}
 .name{font-size:13px;font-weight:500;margin:0 12px 4px;display:block;color:var(--c)}
 .name small{font-weight:400;color:var(--faint);margin-left:6px}
 .bubble{padding:13px 17px;border-radius:18px;border:1px solid transparent;background:var(--cb);overflow-wrap:anywhere}

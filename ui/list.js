@@ -1,6 +1,7 @@
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 const STATUS = {
+  gathering: (r) => `gathering: ${r.participants.length} joined`,
   open: (r) => `waiting on ${r.waitingOn}`,
   paused: () => 'paused, waiting on you',
   thread: (r) => (r.waitingOn === 'developer' ? 'an agent wants to talk to you' : `${r.waitingOn} is replying to you`),

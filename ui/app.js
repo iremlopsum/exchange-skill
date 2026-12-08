@@ -50,6 +50,7 @@ function showError(msg) {
 function statusLine() {
   const m = doc.meta, t = openThread();
   switch (m.status) {
+    case 'gathering': return ['Waiting for everyone to join', 'var(--dev)'];
     case 'paused': return ['Paused, waiting on you', 'var(--dev)'];
     case 'thread': return doc.waitingOn === 'developer' ? [`Paused, ${t.agent} is talking to you`, `var(--p${idx(t.agent) % 5})`] : [`${t.agent} is replying in the thread`, `var(--p${idx(t.agent) % 5})`];
     case 'questions': return ['Your answers are needed', 'var(--dev)'];
@@ -113,7 +114,7 @@ function entryHtml(e) {
 function drawChat() {
   const m = doc.meta;
   let html = `<header class="intro"><h1>${esc(m.title)}</h1><div class="key" aria-label="Participants in turn order">`;
-  html += doc.participants.map((p, i) => `${i ? '<span class="arrow">then</span>' : ''}<span class="who ${doc.waitingOn === p.name ? 'now' : ''} ${p.joined ? '' : 'invited'}" style="${colorVars(p.name)}">${avatar(p.name)}<b>${esc(p.name)}</b>${p.joined ? esc(roleLabel[p.role]) : 'invited'}</span>`).join('');
+  html += doc.participants.map((p, i) => `${i ? '<span class="arrow">then</span>' : ''}<span class="who ${doc.waitingOn === p.name ? 'now' : ''} ${p.joined ? '' : 'invited'}" style="${colorVars(p.name)}">${avatar(p.name)}<b>${esc(p.name)}</b>${esc(roleLabel[p.role])}</span>`).join('');
   html += '</div></header>';
   for (const b of doc.blocks) {
     let lastHead = null;
@@ -138,14 +139,19 @@ function drawChat() {
 
 function banner() {
   const m = doc.meta;
+  if (m.status === 'gathering') {
+    const n = doc.participants.length;
+    return `<div class="banner"><h2>Waiting for everyone to join</h2><p>${n === 1 ? 'Only the starter is here so far.' : `${n} repos have joined.`} Paste this line into each other repo's Claude Code tab, then press Start when everyone is in.</p>
+      <div class="plan"><code>/exchange --join ${esc(m.id)}</code></div><div class="acts"><button class="btn solid" data-act="begin" ${n < 2 ? 'disabled' : ''}>Start</button></div></div>`;
+  }
   if (m.status === 'plan') {
     return `<div class="banner"><h2>Everyone accepted this plan</h2><p>Approve it, or send it back with a note to start a new block.</p>
-      <div class="plan">${md(doc.outcome)}</div><div class="row"><button class="btn solid" data-act="approve">Approve plan</button><button class="btn" data-act="sendback">Send back</button></div></div>`;
+      <div class="plan">${md(doc.outcome)}</div><div class="acts"><button class="btn solid" data-act="approve">Approve plan</button><button class="btn" data-act="sendback">Send back</button></div></div>`;
   }
   if (m.status === 'questions') {
     const open = doc.questions.filter((q) => q.state === 'open').length;
     return `<div class="banner"><h2>The block ended</h2><p>${open ? `${open} question${open > 1 ? 's are' : ' is'} waiting for you. Answer them, add notes if you want, then continue to start a new block.` : 'Add notes if you want, then continue to start a new block.'}</p>
-      ${doc.outcome ? `<div class="plan">${md(doc.outcome)}</div>` : ''}<div class="row"><button class="btn solid" data-act="continue">Continue</button></div></div>`;
+      ${doc.outcome ? `<div class="plan">${md(doc.outcome)}</div>` : ''}<div class="acts"><button class="btn solid" data-act="continue">Continue</button></div></div>`;
   }
   if (m.status === 'agreed') return `<div class="banner"><h2>Plan approved</h2><div class="plan">${md(doc.outcome)}</div><p>Each agent will offer to plan its own part in its tab.</p></div>`;
   if (m.status === 'closed') return '<div class="banner"><h2>This exchange is closed</h2></div>';
@@ -158,6 +164,7 @@ function drawSide() {
   const heads = [...$('#chat').querySelectorAll('.round-h')];
   html += heads.length ? heads.map((h) => `<li><a href="#${esc(h.id)}">${esc(h.textContent)}</a></li>`).join('') : '<li class="empty">None yet</li>';
   html += '</ol></div>';
+  html += '<div class="sect"><h2>Participants</h2>' + doc.participants.map((x) => `<div class="card" style="${colorVars(x.name)}"><b style="color:var(--c);font-weight:500">${esc(x.name)}</b><small style="overflow-wrap:anywhere">${esc(x.path)}</small></div>`).join('') + '</div>';
   const p = openProposal();
   if (p && m.status === 'open') {
     html += `<div class="sect"><h2>Plan from ${esc(p.entry.author)}</h2><div class="card">Everyone has to accept before it comes to you.<ul class="votes">`;

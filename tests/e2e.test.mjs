@@ -36,10 +36,11 @@ async function developer(id) {
 test('three scripted peers run two rounds, one proposes, the others accept, the developer approves', { timeout: 60_000 }, async () => {
   process.env.EXCHANGE_DIR = mkdtempSync(join(tmpdir(), 'exch-'));
   const bff = repo('shelf-bff'), web = repo('shelf-web'), images = repo('shelf-images');
-  const s = cli(['start', '--title', 'Cover images', '--mode', 'peer', '--starter', bff, '--name', 'bff', '--with', `${web}=web`, '--with', `${images}=images`, '--body', 'Opening.']);
+  const s = cli(['start', '--title', 'Cover images', '--mode', 'peer', '--starter', bff, '--name', 'bff', '--body', 'Opening.']);
   assert.equal(s.code, 0, s.err);
   const id = /^id: (.+)$/m.exec(s.out)[1];
-  for (const n of ['web', 'images']) assert.equal(cli(['join', id, '--as', n]).code, 0);
+  for (const [dir, n] of [[web, 'web'], [images, 'images']]) assert.equal(cli(['join', '--dir', dir, '--name', n]).code, 0);
+  assert.equal(cli(['begin', id]).code, 0);
   await Promise.all([agent(id, 'bff'), agent(id, 'web'), agent(id, 'images'), developer(id)]);
   const d = show(id);
   assert.equal(d.meta.status, 'agreed');

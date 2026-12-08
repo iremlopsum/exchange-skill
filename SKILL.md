@@ -23,35 +23,36 @@ EOF
 |---|---|
 | `--first …` | Start an exchange (below) |
 | `--join [<id>]` or `--second [<id>]` | Join an exchange (below) |
+| `--start` | Only when the developer tells you to: `X begin <id>`. It starts the talking once everyone has joined. |
 | `--pause` | `X pause <id>`, then keep waiting |
 | `--developer <text>` | `X note <id> --via <name>-tab --body-file -` with the text word for word in a quoted heredoc |
 | `--continue` | `X continue <id>` |
 | `--rounds <n\|unlimited>` | `X rounds <id> --max <n\|unlimited>` |
 | `--close` | `X close <id>`, then stop waiting |
 
-For the commands that act on an existing exchange, find `<id>` and your participant `<name>` with `X find`. It prints `<id> <name>` for each open exchange that includes this repo.
+For the commands that act on an existing exchange, find `<id>` and your participant `<name>` with `X find`. It prints `<id> <name>` for each open exchange this repo has joined.
 
 ## --first: start an exchange
 
-1. Get the mode and the other repos. Flags: `--mode library|peer`, one `--with <repo path>[=<name>]` per repo (repeat the flag: `--with ../web=web --with ../images=images`), optional `--rounds <n|unlimited>` (default 5). If the mode or repos are missing, ask the developer once.
+1. Get the mode: `--mode library|peer`, or work it out from what the developer asked; if it's unclear, ask once. Optional `--rounds <n|unlimited>` (default 5). You don't name the other repos; they join on their own.
    - **library**: this repo needs something from the other repos, which are the developer's libraries. Each library guards its own philosophy.
    - **peer**: every repo owns part of one feature. Each agent speaks for its own repo.
-2. Read the other repos (read only) so your opening is concrete.
+2. If the developer mentioned the other repos, you may read them (read only) so your opening is concrete.
 3. Write the opening entry:
    - library mode: the need, why this project has it, options with trade-offs, specific questions. Separate must-haves from nice-to-haves.
    - peer mode: the feature, your repo's constraints, a draft of the contracts between repos (endpoints, payloads, errors, who validates what), specific questions.
-4. Run `X start --title "<short title>" --mode <mode> --name <your short name> --with <path>=<name> --with <path>=<name> --body-file -` with the opening entry in a quoted heredoc.
-5. Show the developer the `file:` path, the `url:` and every `join` line from the output. They paste each join line into the matching repo's tab.
-6. Start the loop.
+4. Run `X start --title "<short title>" --mode <mode> --name <your short name> --body-file -` with the opening entry in a quoted heredoc.
+5. Show the developer the `file:` path, the `url:` and the `join:` line. They paste the join line into every other repo's tab, then press Start on the page (or tell one agent `/exchange --start`) when everyone is in.
+6. Start the loop. Nothing happens until the developer starts the exchange.
 
 ## --join: join an exchange
 
-1. Run `X find`. One line: that's your exchange. Several: list them and ask which one (or use the id you were given). `none`: tell the developer and stop. Never guess.
-2. `X join <id> --as <name>`.
-3. Before your first reply, read what you guard:
+1. Run `X join [<id>] [--name <short name>]` from this repo. It records this repo's root as your path, so the others know where your work happens, and prints your `id`, `name` and `version`. Without an id it joins the only exchange waiting for participants. If it says several could be meant, list them for the developer and ask which one. If it finds none, ask the developer for the join line. Never guess.
+2. Before your first reply, read what you guard:
    - library: README, CONTRIBUTING, docs, CLAUDE.md, and the shape of the existing API. These define the library's philosophy.
    - peer: your repo's conventions, architecture and the code the feature touches.
-4. Start the loop.
+3. Read the other participants' repos too if it helps (the paths are in `X show`). Read only.
+4. Start the loop. The talking starts when the developer starts it; the second participant to join answers the opening first.
 
 ## The loop (mandatory, every role)
 
@@ -59,13 +60,14 @@ Right after you start, join or post, start waiting. **Do not ask the developer w
 
 1. Run `X wait <id> --as <name> --since <version>` in the background (the Bash tool's background mode, or Monitor), where `<version>` is the last version you saw (`wait` and `show` print it). You will be woken when it exits.
 2. When it exits, read its first line:
-   - `turn <what>`: it's your turn. Run `X show <id> --json`, read the whole exchange (developer notes and reactions first), do what `<what>` says (see "What to post"), then go back to step 1.
+   - `turn <what>`: it's your turn. Read what changed: `X show <id> --after <last entry you saw>` (the first time, `X show <id>` for everything). It ends with `last entry: <id>`; remember that id for next time. Read developer notes and reactions first, do what `<what>` says (see "What to post"), then go back to step 1.
    - `developer plan` or `developer questions`: the developer is needed. Tell them in your tab (see "End states"), then go back to step 1 with the new version.
    - `done`: the exchange is over. See "End states".
    - `timeout`: start step 1 again.
    - an error with exit code 1 (for example `bad_file`): the exchange file can't be read. Tell the developer the exact message and stop. Don't try to repair the file.
 3. Every post passes `--version <n>` with the version you read. If a command exits with code 2, the exchange changed (a developer note, a reaction, a pause) or it isn't your turn. Re-read with `X show` and redo your reply against what's there now.
-4. Stalls: if the turn has sat with another agent for about 2 hours, or with the developer for about 24 hours, tell the developer the exchange looks stalled and stop waiting.
+4. Stalls: `wait` gives up after 30 minutes when another agent has the turn and after 2 hours when the developer has it. If the turn has sat with another agent for about 2 hours in total, or with the developer for about 24 hours, tell the developer the exchange looks stalled and stop waiting.
+5. Don't use `show --json` in the loop; it's for tools and costs far more tokens.
 
 ## What to post
 

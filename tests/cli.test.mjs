@@ -12,22 +12,21 @@ beforeEach(() => {
 });
 
 function start() {
-  const r = cli(['start', '--title', 'Cover images', '--mode', 'peer', '--starter', bff, '--name', 'bff',
-    '--with', `${web}=web`, '--with', `${images}=images`, '--rounds', 'unlimited', '--body', 'Opening.']);
+  const r = cli(['start', '--title', 'Cover images', '--mode', 'peer', '--starter', bff, '--name', 'bff', '--rounds', 'unlimited', '--body', 'Opening.']);
   assert.equal(r.code, 0, r.err);
   id = /^id: (.+)$/m.exec(r.out)[1];
+  for (const [dir, n] of [[web, 'web'], [images, 'images']]) assert.equal(cli(['join', id, '--dir', dir, '--name', n]).code, 0);
   return r;
 }
-const joinAll = () => { for (const n of ['web', 'images']) assert.equal(cli(['join', id, '--as', n]).code, 0); };
+const joinAll = () => assert.equal(cli(['begin', id]).code, 0);
 const post = (as, extra = []) => cli(['post', id, '--as', as, '--version', String(version(id)), ...extra]);
 
-test('start with two --with prints the id, file and two join lines, and creates the file', () => {
+test('start prints the id, file, url and the join line, and creates the file', () => {
   const r = start();
   const file = /^file: (.+)$/m.exec(r.out)[1];
   assert.ok(existsSync(file));
   assert.match(r.out, /^url: http:\/\/127\.0\.0\.1:\d+\/x\//m);
-  assert.match(r.out, /^join web: \/exchange --join$/m);
-  assert.match(r.out, /^join images: \/exchange --join$/m);
+  assert.match(r.out, new RegExp(`^join: /exchange --join ${id}$`, 'm'));
 });
 
 test('find from a subfolder of a participant repo prints "<id> <name>"', () => {

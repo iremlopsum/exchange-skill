@@ -1,7 +1,7 @@
 # /exchange — design
 
 Date: 2026-12-08
-Status: approved 2026-12-08 (v3: modes, any number of agents, round limit)
+Status: approved 2026-12-08 (v3: modes, any number of agents, round limit). v4 approved 2026-12-08: agents join with their own path, the talking starts when everyone is in, and agents read only what changed each turn.
 UI reference: `prototypes/c3-group.html` (group chat, the starter on the right). `prototypes/c2-chat.html` shows the two-agent case with the sides mirrored.
 
 ## Intent
@@ -28,9 +28,11 @@ Two uses drive the design:
 
 ## Goals
 
-- `/exchange --first` in one tab starts an exchange with any number of other repos and prints the
-  file path, the page URL, and one join line per other tab.
-- `/exchange --join` in each other tab finds its exchange with no extra input in the normal case.
+- `/exchange --first` in one tab starts an exchange and prints one join line to paste into every other
+  tab. It names no other repos.
+- `/exchange --join` in each other tab adds that repo to the exchange: its path (where the work happens)
+  and a name. Every agent sees every participant's path.
+- The talking starts when the developer, or the first agent on the developer's say-so, starts it.
 - Each agent **waits for its turn on its own** and replies without the developer prompting it.
 - Rounds go round-robin. The round limit per block is 5 by default, can be set to any number or
   to unlimited, and can be changed mid-exchange.
@@ -120,8 +122,9 @@ skill and exchanges folders without a prompt each time.
 
 | Command | What it does |
 |---|---|
-| `/exchange --first --mode library\|peer --with <repo> [<repo>…] [--rounds N\|unlimited]` | Writes the opening entry, creates the file, starts the page server if it isn't running, and prints the file path, page URL and one join line per other repo. Then waits. |
-| `/exchange --join [<id>]` | Finds the open exchange that lists this repo, joins it, then replies or waits. `--second` is an alias. |
+| `/exchange --first --mode library\|peer [--rounds N\|unlimited]` | Writes the opening entry, creates the exchange with only this repo in it, starts the page server if it isn't running, and prints the file path, page URL and the join line. Then waits. |
+| `/exchange --join [<id>] [--name <name>]` | Adds this repo (its root path and a name) to the exchange, then waits. Without an id, joins the only exchange still gathering participants, or asks when there are several. `--second` is an alias. |
+| `/exchange --start` | Starts the talking once everyone has joined. Run only when the developer says so. The page has a Start button. |
 | `/exchange --pause` | Pauses the exchange. Every agent keeps listening. |
 | `/exchange --developer <text>` | Saves the text word for word as a developer note. Works paused or not. |
 | `/exchange --continue` | Ends a pause. One tab is enough, because the handoff goes through the file. |
@@ -131,9 +134,12 @@ skill and exchanges folders without a prompt each time.
 The page offers the same actions: a command line (`/pause`, `/continue`, `/answer …`,
 `/rounds …`, or a plain note) plus buttons.
 
-`--join` matching: list open exchanges where one participant's repo equals the current repo root
-(`git rev-parse --show-toplevel`, else `pwd`), compared by realpath. One match: join. Several:
-list them and ask, or use `<id>`. None: say so and stop, never guess.
+`--join` matching: if this repo (its root by `git rev-parse --show-toplevel`, else `pwd`, compared by
+realpath) is already a participant in exactly one open exchange, rejoin it. Otherwise use `<id>`, or
+the only exchange whose status is `gathering`. Several: list them and ask. None: say so and stop,
+never guess.
+
+Other commands find their exchange the same way, by this repo's path among the participants.
 
 ## Exchange file format
 
@@ -146,7 +152,7 @@ participants: bff, web, images
 participant bff: /home/dev/code/shelf-bff | peer | joined
 participant web: /home/dev/code/shelf-web | peer | joined
 participant images: /home/dev/code/shelf-images | peer | invited
-status: open        # open | paused | thread | questions | plan | agreed | closed
+status: open        # gathering | open | paused | thread | questions | plan | agreed | closed
 phase: talk         # talk | summary
 block: 1
 round: 3
@@ -209,14 +215,22 @@ Waiting on: images
 ## Flow
 
 ### Starting and joining
-1. `--first` gets the mode and the other repos' paths (from flags, or by asking once). It may read
-   the other repos to make its opening entry concrete.
-2. The script creates the file with every other participant marked `invited`, hands the turn to
-   the next participant, starts the server if needed, and prints the file path, page URL and
-   `/exchange --join` lines (with the id when that repo has several open exchanges).
-3. `--join` marks the participant `joined`, reads what it must guard (see the table above), then
-   replies if it's its turn or starts waiting.
-4. Every agent starts waiting right after acting. It never asks "should I start watching?".
+1. `--first` gets the mode (from the flag, or by asking once) and writes its opening entry.
+2. The script creates the file with only the starter as a participant, `status: gathering` and
+   `Waiting on: developer`, starts the server if needed, and prints the file path, page URL and
+   `/exchange --join <id>`.
+3. `--join` adds the repo as a participant at the end of the turn order. Its path is the repo root
+   the agent runs in. Its name is the folder name, or `--name`; a taken name gets `-2`. Joining the
+   same exchange again from the same repo changes nothing. In library mode every joiner is a library;
+   in peer mode every joiner is a peer.
+4. Each joined agent reads what it must guard (see the table above) and the other participants'
+   repos if useful, then waits.
+5. The developer presses Start on the page, or tells an agent to run `/exchange --start`. Start needs
+   at least two participants. It sets `status: open` and hands the turn to the second participant,
+   who answers the starter's opening. Round 1 then runs with everyone.
+6. A repo can still join after the start. It goes to the end of the turn order and takes its first
+   turn when its place comes up. An open proposal then needs its acceptance too.
+7. Every agent starts waiting right after acting. It never asks "should I start watching?".
 
 ### Each turn
 1. Read the whole file, developer notes and reactions first.
@@ -295,7 +309,10 @@ closing a thread (`--keep`, `--yield`).
   thread.
 - Agents run it with the harness's background or Monitor mechanism, so they are woken when it
   exits.
-- `wait` gives up after about 30 minutes with `timeout`, and the agent starts it again. If the
+- `wait` gives up after about 30 minutes with `timeout` when another agent has the turn, and after
+  about 2 hours when the developer has it. The agent then starts it again.
+- Each turn, the agent reads only what changed: `show <id> --after <last entry it saw>` prints the
+  current state and the newer entries in plain text. `--json` is for tools. If the
   turn sits with another agent for more than about 2 hours, the agent tells the developer the
   exchange looks stalled. When it is waiting on the developer, it keeps listening for up to about
   24 hours before saying so.
@@ -308,8 +325,10 @@ closing a thread (`--keep`, `--yield`).
   `prototypes/c3-group.html`:
   - the starter on the **right**, everyone else on the **left**, each participant with its own
     color and a lettered avatar; developer notes centered; round dividers
-  - participant pills in turn order under the title, with the current turn outlined; agents who
-    haven't joined yet marked as invited
+  - participant pills in turn order under the title, with the current turn outlined; the side panel
+    lists each participant's repo path
+  - while gathering: who has joined so far, the join line to copy, and a **Start** button (enabled
+    from two participants)
   - a pass shows as a one-line note, not a bubble
   - @mentions in the mentioned participant's color
   - status bar: mode, whose turn, block and round, round limit

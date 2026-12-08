@@ -69,7 +69,7 @@ test('wait --since tells a waiting agent that the block ended', async () => {
   await mutate('p', (x) => say(x, 'kit', 'summary'));
   const r = await cliAsync(['wait', 'p', '--as', 'kit', '--since', String(v), '--timeout', '2', '--poll', '100']);
   assert.match(r.out, /^developer questions$/m);
-  const later = await cliAsync(['wait', 'p', '--as', 'kit', '--since', String(readExchange('p').meta.version), '--timeout', '1', '--poll', '100']);
+  const later = await cliAsync(['wait', 'p', '--as', 'kit', '--since', String(readExchange('p').meta.version), '--timeout', '1', '--dev-timeout', '1', '--poll', '100']);
   assert.match(later.out, /^timeout$/m);
 });
 
@@ -105,7 +105,7 @@ test('note, answer and ask accept --body-file - so developer text stays word for
 
 // I6 and proposer guidance
 test('wait gives accept-or-counter to web when api-web proposes', () => {
-  let d = joinAll(S.newDoc({ id: 'n', title: 'N', mode: 'peer', starter: { name: 'api-web', path: '/r/a' }, others: [{ name: 'web', path: '/r/w' }], body: 'x' }), S.join);
+  let d = S.begin(S.join(S.newDoc({ id: 'n', title: 'N', mode: 'peer', starter: { name: 'api-web', path: '/r/a' }, body: 'x' }), { name: 'web', path: '/r/w' }));
   d = say(d, 'web');
   d = say(d, 'api-web', 'proposal', 'PLAN');
   assert.equal(expectation(d, 'web'), `accept-or-counter b1-r2-api-web`);

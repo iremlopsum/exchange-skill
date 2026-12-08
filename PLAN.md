@@ -347,3 +347,62 @@
 
   In both, at least one round runs with no prompting while the page updates live.
 - [ ] **Step 6: Commit** `feat: Add exchange skill instructions and end-to-end test`.
+
+---
+
+## Addendum (v4): join with your own path, start when everyone is in
+
+Spec: DESIGN.md v4 ("Starting and joining", Commands). Same Global Constraints. The status list gains `gathering`.
+
+### Task 9: Gathering, self-joining and start
+
+**Files:**
+- Modify: `lib/file.mjs` (status `gathering`), `lib/state.mjs`, `lib/store.mjs`, `exchange.mjs`, `lib/server.mjs`, `ui/app.js`, `ui/app.css`, `SKILL.md`
+- Modify tests: `tests/helpers/docs.mjs` and `tests/helpers/cli.mjs` build exchanges through create → join → begin; `tests/cli.test.mjs` and `tests/e2e.test.mjs` drop `--with`
+- Create: `tests/joining.test.mjs`
+
+**Interfaces:**
+- `newDoc({ id, title, mode, starter: { name, path }, body, maxRounds, now })`: no `others`. Participants = [starter], `status: 'gathering'`, `waitingOn: 'developer'`.
+- `join(doc, { name, path }) => doc`: appends `{ name, path, role: mode === 'peer' ? 'peer' : 'library', joined: true }`. Same path already present → returns the doc unchanged. A taken name with a different path → `bad_state` (the store picks a free name first).
+- `begin(doc) => doc`: only from `gathering`, needs ≥ 2 participants. `status: 'open'`, `waitingOn` = participants[1].name.
+- Store: `findGathering() => Doc[]` (status `gathering`). `findForRepo` unchanged.
+- CLI: `start` loses `--with` and prints `join: /exchange --join <id>`. `join [<id>] [--name N] [--dir D]` resolves the repo root, picks the exchange (rejoin, then id, then the only gathering one; several → exit 2 listing them), picks a free name with `nameFor`, and prints `id`, `name`, `version`. New `begin <id>`.
+- Server: action `begin`.
+- Page: a gathering banner with the joined participants, the join line and a Start button (disabled under two); participant paths in the side panel.
+- SKILL.md: `--first` without `--with`; `--join` registers itself; `--start` maps to `X begin`, run only on the developer's say-so.
+
+- [ ] **Step 1: Write the failing tests** in `tests/joining.test.mjs`:
+  - `newDoc creates a gathering exchange with only the starter, waiting on the developer`
+  - `join appends participants in join order with the mode's role; joining again from the same path changes nothing`
+  - `posting while gathering throws bad_state`
+  - `begin needs two participants, then hands the turn to the second`
+  - `a repo joining after begin goes to the end of the turn order and takes its turn when its place comes up`
+  - `a late joiner must also accept an open proposal`
+  - CLI: `join without an id joins the only gathering exchange and registers its repo root from a subfolder`
+  - CLI: `join without an id exits 2 and lists them when two exchanges are gathering`
+  - CLI: `join picks shelf-web-2 when shelf-web is taken`
+  - server: `POST begin starts the exchange`
+- [ ] **Step 2: Run** `node --test tests/joining.test.mjs`. Expected: FAIL.
+- [ ] **Step 3: Implement**, then update the helpers, CLI and e2e tests to the new flow.
+- [ ] **Step 4: Run** `node --test`. Expected: all PASS. Check the page by hand: gathering banner, Start, and the turn moving to the second participant.
+- [ ] **Step 5: Commit** `feat!: Let agents join with their own path and start when everyone is in`. The `!` marks the removed `--with` flag.
+
+### Task 10: Fewer tokens per turn
+
+**Files:** Modify `exchange.mjs`, `lib/wait.mjs`, `SKILL.md`. Create `tests/tokens.test.mjs`.
+
+**Interfaces:**
+- `show <id>` (no `--json`) prints plain text: the summary lines, each participant with its path, the open thread's messages, the reactions, then every entry in file form (`### <id>[ [tag]][ (via …)]` plus its body), and finally `last entry: <id>`.
+- `show <id> --after <entry-id>` prints the same summary, participants, thread and reactions, but only the entries after `<entry-id>`. An unknown id → exit 2.
+- `waitFor(id, name, { timeoutMs = 1800 s, devTimeoutMs = 7200 s, … })`: while the turn is with the developer, the deadline is `devTimeoutMs` from the start. CLI `--dev-timeout <s>`.
+- SKILL.md: read with `X show <id>` the first time, then `X show <id> --after <last entry you saw>`. `--json` is for tools only.
+
+- [ ] **Step 1: Write the failing tests**:
+  - `show prints entries as plain text and ends with the last entry id`
+  - `show --after prints only newer entries plus the current state`
+  - `show --after with an unknown entry exits 2`
+  - `wait waits longer while the turn is with the developer`
+- [ ] **Step 2: Run** `node --test tests/tokens.test.mjs`. Expected: FAIL.
+- [ ] **Step 3: Implement.**
+- [ ] **Step 4: Run** `node --test`. Expected: all PASS.
+- [ ] **Step 5: Commit** `perf: Read only new entries each turn and wait longer on the developer`.

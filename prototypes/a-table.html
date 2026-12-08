@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exchange — The Table</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#15171C; --surface:#1C1F26; --raised:#232731; --line:#2C313B;
+  --text:#E6E8EC; --muted:#8C94A2; --faint:#5B6270;
+  --req:#8DB4FF; --req-dim:rgba(141,180,255,.12);
+  --lib:#E9C16B; --lib-dim:rgba(233,193,107,.12);
+  --dev:#F29BBE; --dev-dim:rgba(242,155,190,.10);
+  --r-sm:6px; --r-lg:14px;
+}
+*{box-sizing:border-box}
+html{color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--text);font:400 15px/1.55 "Familjen Grotesk",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+code{font:400 .86em/1.4 "JetBrains Mono",monospace;background:var(--raised);padding:.1em .35em;border-radius:4px}
+button,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--text);outline-offset:2px}
+
+/* header: the two parties face each other */
+.head{position:sticky;top:0;z-index:5;background:rgba(21,23,28,.92);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.head-inner{max-width:1180px;margin:0 auto;padding:14px 24px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center;gap:16px}
+.party{display:flex;flex-direction:column;gap:2px}
+.party.lib{align-items:flex-end;text-align:right}
+.party b{font-weight:600;font-size:17px}
+.party span{color:var(--muted);font-size:13px}
+.party.req b{color:var(--req)} .party.lib b{color:var(--lib)}
+.meter{display:flex;flex-direction:column;align-items:center;gap:6px}
+.ticks{display:flex;gap:6px}
+.tick{width:22px;height:6px;border-radius:3px;background:var(--line)}
+.tick.done{background:var(--muted)}
+.tick.now{background:linear-gradient(90deg,var(--req),var(--lib))}
+.meter small{color:var(--muted);font-size:12.5px}
+
+.title{max-width:1180px;margin:0 auto;padding:36px 24px 8px}
+.title h1{margin:0;font-size:clamp(28px,4vw,40px);line-height:1.1;font-weight:700;letter-spacing:-.02em}
+.title p{margin:10px 0 0;color:var(--muted);max-width:62ch}
+.path{color:var(--faint);font-size:13px;margin-top:6px}
+
+/* needs-you strip */
+.needs{max-width:1180px;margin:24px auto 0;padding:0 24px}
+.needs-box{border:1px solid rgba(242,155,190,.35);background:var(--dev-dim);border-radius:var(--r-lg);padding:16px 18px;display:grid;gap:12px}
+.needs-box h2{margin:0;font-size:15px;font-weight:600;color:var(--dev)}
+.q{display:grid;grid-template-columns:1fr auto;gap:10px;align-items:start}
+.q p{margin:0}
+.q small{display:block;color:var(--muted);font-size:12.5px;margin-top:2px}
+.q.answered p{color:var(--muted);text-decoration:line-through;text-decoration-color:var(--faint)}
+
+/* the table */
+.table{max-width:1180px;margin:28px auto 140px;padding:0 24px;display:grid;grid-template-columns:1fr 64px 1fr;row-gap:22px}
+.spine{position:relative;display:flex;justify-content:center}
+.spine::before{content:"";position:absolute;top:-22px;bottom:-22px;width:1px;background:var(--line)}
+.round-no{position:relative;margin-top:14px;width:34px;height:34px;border-radius:50%;background:var(--surface);border:1px solid var(--line);display:grid;place-items:center;font-weight:600;font-size:14px;color:var(--muted)}
+.entry{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-lg);padding:16px 18px}
+.entry.req{border-left:3px solid var(--req)}
+.entry.lib{border-right:3px solid var(--lib)}
+.entry h3{margin:0 0 6px;font-size:13px;font-weight:600}
+.entry.req h3{color:var(--req)} .entry.lib h3{color:var(--lib)}
+.entry p{margin:0 0 8px} .entry p:last-child{margin:0}
+.entry ul{margin:4px 0 8px;padding-left:18px} .entry li{margin:2px 0}
+.tag{display:inline-block;font-size:12px;padding:1px 8px;border-radius:99px;background:var(--dev-dim);color:var(--dev);margin-left:4px}
+
+.dev-note{grid-column:1/-1;position:relative;z-index:1;margin:4px 8%;background:var(--bg);border:1px dashed rgba(242,155,190,.5);border-radius:var(--r-lg);padding:14px 18px}
+.dev-note h3{margin:0 0 4px;font-size:13px;color:var(--dev);font-weight:600}
+.dev-note p{margin:0}
+.dev-note small{color:var(--muted)}
+
+/* empty seat + baton */
+.seat{border:1px dashed var(--line);border-radius:var(--r-lg);padding:16px 18px;color:var(--faint);display:flex;align-items:center;gap:10px;min-height:84px}
+.baton{width:10px;height:10px;border-radius:50%;background:var(--lib);box-shadow:0 0 0 0 rgba(233,193,107,.6);animation:pulse 1.8s ease-out infinite}
+.seat.active{border-color:rgba(233,193,107,.5);color:var(--text)}
+@keyframes pulse{to{box-shadow:0 0 0 12px rgba(233,193,107,0)}}
+.paused .baton{animation:none;background:var(--faint)}
+
+/* controls */
+.dock{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:6;width:min(720px,calc(100% - 32px));background:var(--raised);border:1px solid var(--line);border-radius:18px;padding:10px;display:grid;gap:8px;box-shadow:0 18px 40px rgba(0,0,0,.45)}
+.dock-row{display:flex;gap:8px;align-items:center}
+.status{flex:1;padding:0 8px;font-size:14px;color:var(--muted)}
+.status b{color:var(--text);font-weight:600}
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:12px;padding:9px 14px;cursor:pointer;font-weight:500;white-space:nowrap}
+.btn:hover{background:var(--line)}
+.btn.primary{background:var(--text);color:var(--bg);border-color:var(--text)}
+.btn.primary:hover{background:#fff}
+.btn.small{padding:5px 10px;font-size:13px;border-radius:9px}
+.composer{display:none;gap:8px}
+.composer.open{display:flex}
+.composer textarea{flex:1;min-height:44px;resize:vertical;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+
+@media (max-width:760px){
+  .head-inner{grid-template-columns:1fr 1fr;padding:12px 16px}
+  .meter{grid-column:1/-1;order:3}
+  .title,.needs,.table{padding-left:16px;padding-right:16px}
+  .table{grid-template-columns:1fr;row-gap:12px}
+  .spine{justify-content:flex-start}
+  .spine::before{display:none}
+  .round-no{margin:16px 0 0;width:auto;height:auto;border:0;background:none;font-size:13px}
+  .round-no::before{content:"Round "}
+  .entry.lib{border-right:1px solid var(--line);border-left:3px solid var(--lib)}
+  .dev-note{margin:4px 0}
+  .status{display:none}
+}
+@media (prefers-reduced-motion:reduce){.baton{animation:none}}
+</style>
+</head>
+<body>
+<header class="head">
+  <div class="head-inner">
+    <div class="party req"><b>app</b><span>Notes app, asking</span></div>
+    <div class="meter" aria-label="Block 1, round 3 of 5">
+      <div class="ticks"><i class="tick done"></i><i class="tick done"></i><i class="tick now"></i><i class="tick"></i><i class="tick"></i></div>
+      <small>Round 3 of 5</small>
+    </div>
+    <div class="party lib"><b>kit</b><span>Library, answering</span></div>
+  </div>
+</header>
+
+<section class="title">
+  <h1>kit on the server</h1>
+  <p>The notes app wants to run kit behind its Hono API and share one Zod contract with the React client.</p>
+  <div class="path">~/.claude/exchanges/2026-12-08-kit-server.md</div>
+</section>
+
+<section class="needs" aria-labelledby="needs-h">
+  <div class="needs-box">
+    <h2 id="needs-h">1 question is waiting for you</h2>
+    <div class="q">
+      <div><p>Should kit mount its routes under <code>/api/v1</code> by default, or leave the prefix to the app?</p><small>Raised by app in round 2</small></div>
+      <button class="btn small" data-open-note>Answer</button>
+    </div>
+    <div class="q answered">
+      <div><p>Should kit ship React hooks in core?</p><small>You answered in round 2</small></div>
+    </div>
+  </div>
+</section>
+
+<main class="table" id="table">
+  <article class="entry req"><h3>app</h3>
+    <p>We're moving the notes app's API to Hono and want kit on the server side. Three ways I see it:</p>
+    <ul><li><b>A.</b> kit exports <code>kit.hono()</code> middleware</li><li><b>B.</b> a separate <code>@kit/hono</code> adapter</li><li><b>C.</b> we wire it by hand with a small helper</li></ul>
+    <p>Can kit's schemas type route ids and query params? Would you ship React hooks?</p>
+  </article>
+  <div class="spine"><span class="round-no">1</span></div>
+  <article class="entry lib"><h3>kit</h3>
+    <p>Core stays framework-free; the README says so in its first paragraph. B fits, A doesn't.</p>
+    <p>Schemas: kit takes any Standard Schema, so Zod works without a dependency. Ids and query params type through <code>defineRoute()</code>.</p>
+    <p>React hooks would change what core is. <span class="tag">Parked for you</span></p>
+  </article>
+
+  <article class="entry req"><h3>app</h3>
+    <p>B works for us. Must-have: errors come back as a typed union the client can switch on. Nice-to-have: hooks.</p>
+    <p>Proposed error shape: <code>{ code, message, details }</code>.</p>
+  </article>
+  <div class="spine"><span class="round-no">2</span></div>
+  <article class="entry lib"><h3>kit</h3>
+    <p>kit already has <code>KitError</code> with a <code>kind</code> field (<code>src/errors.ts:14</code>). Map onto that instead of a second shape.</p>
+    <p>I'd push back on <code>details: unknown</code>. Each kind should carry its own typed payload.</p>
+  </article>
+
+  <aside class="dev-note"><h3>You, from the kit tab</h3>
+    <p>Hooks stay out of core. A separate <code>@kit/react</code> is fine later, not now.</p>
+    <small>Saved word for word</small>
+  </aside>
+
+  <article class="entry req"><h3>app</h3>
+    <p>Agreed on mapping to <code>KitError</code>. Typed payload per kind is more work for us but better. Can <code>validation</code> carry Zod's issue list as-is?</p>
+  </article>
+  <div class="spine"><span class="round-no">3</span></div>
+  <div class="seat active" id="seat"><span class="baton" aria-hidden="true"></span><span id="seat-text">kit is writing its reply</span></div>
+</main>
+
+<div class="dock" role="region" aria-label="Controls">
+  <div class="dock-row">
+    <div class="status" id="status">Waiting on <b>kit</b></div>
+    <button class="btn" data-open-note>Add note</button>
+    <button class="btn" id="pause">Pause</button>
+  </div>
+  <div class="composer" id="composer">
+    <textarea id="note" placeholder="Your note goes into the file word for word. Both agents read it before their next reply." aria-label="Note"></textarea>
+    <button class="btn primary" id="save">Save note</button>
+  </div>
+</div>
+
+<script>
+const $=s=>document.querySelector(s);
+let paused=false;
+document.querySelectorAll('[data-open-note]').forEach(b=>b.onclick=()=>{$('#composer').classList.add('open');$('#note').focus()});
+$('#pause').onclick=()=>{
+  paused=!paused;
+  document.body.classList.toggle('paused',paused);
+  $('#pause').textContent=paused?'Continue':'Pause';
+  $('#pause').classList.toggle('primary',paused);
+  $('#status').innerHTML=paused?'Paused, waiting on <b>you</b>':'Waiting on <b>kit</b>';
+  $('#seat-text').textContent=paused?'Paused. kit will pick up when you continue.':'kit is writing its reply';
+};
+$('#save').onclick=()=>{
+  const v=$('#note').value.trim(); if(!v) return;
+  const n=document.createElement('aside'); n.className='dev-note';
+  n.innerHTML='<h3>You, from this page</h3><p></p><small>Saved word for word</small>';
+  n.querySelector('p').textContent=v;
+  $('#table').insertBefore(n,$('#seat').previousElementSibling.previousElementSibling);
+  $('#note').value=''; $('#composer').classList.remove('open');
+};
+</script>
+</body>
+</html>

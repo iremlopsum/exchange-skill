@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exchange — Minutes</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Instrument+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#172326; --surface:#1F2E31; --raised:#28393D; --line:#33474B;
+  --text:#E5E8E2; --muted:#98A8A5; --faint:#647875;
+  --req:#9CCBEA; --lib:#CDB9F2; --dev:#F2E28B; --dev-dim:rgba(242,226,139,.09);
+}
+*{box-sizing:border-box}
+html{color-scheme:dark;scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--text);font:400 19px/1.7 Newsreader,Georgia,serif;-webkit-font-smoothing:antialiased}
+.ui{font-family:"Instrument Sans",system-ui,sans-serif}
+code{font:500 .8em/1 "Instrument Sans",sans-serif;background:var(--raised);padding:.15em .4em;border-radius:5px}
+button,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--dev);outline-offset:2px}
+
+.bar{position:sticky;top:0;z-index:5;background:rgba(23,35,38,.9);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.bar-in{max-width:1120px;margin:0 auto;padding:12px 24px;display:flex;gap:14px;align-items:center;font:500 14px "Instrument Sans",sans-serif}
+.pill{display:inline-flex;align-items:center;gap:8px;padding:5px 12px;border-radius:99px;background:var(--surface);border:1px solid var(--line)}
+.pill i{width:8px;height:8px;border-radius:50%;background:var(--lib)}
+.paused .pill i{background:var(--dev)}
+.bar .grow{flex:1;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.page{max-width:1120px;margin:0 auto;padding:0 24px;display:grid;grid-template-columns:150px minmax(0,640px) 1fr;gap:0 40px}
+header.intro{grid-column:2;padding:56px 0 28px}
+header.intro h1{font-weight:500;font-size:clamp(36px,5vw,52px);line-height:1.08;margin:0 0 14px;letter-spacing:-.01em}
+header.intro p{margin:0;color:var(--muted);font-style:italic}
+
+.round{display:contents}
+.round-h{grid-column:2;margin:36px 0 6px;font:600 13px "Instrument Sans",sans-serif;color:var(--faint);border-top:1px solid var(--line);padding-top:12px}
+.who{grid-column:1;text-align:right;font:600 14px/1.9 "Instrument Sans",sans-serif;padding-top:2px}
+.who.req{color:var(--req)} .who.lib{color:var(--lib)} .who.dev{color:var(--dev)}
+.say{grid-column:2;margin:0 0 22px}
+.say p{margin:0 0 .7em}
+.say p:last-child{margin:0}
+.say.dev{background:var(--dev-dim);border-left:2px solid var(--dev);padding:14px 18px;border-radius:0 10px 10px 0}
+.say.dev .meta{display:block;font:500 13px "Instrument Sans",sans-serif;color:var(--muted);margin-top:6px}
+.parked{font:500 13px "Instrument Sans",sans-serif;color:var(--dev);white-space:nowrap}
+.typing{grid-column:2;color:var(--muted);font-style:italic;margin:0 0 160px;display:flex;align-items:center;gap:10px}
+.typing span{display:inline-flex;gap:4px}
+.typing span i{width:5px;height:5px;border-radius:50%;background:var(--lib);animation:b 1.2s infinite ease-in-out}
+.typing span i:nth-child(2){animation-delay:.15s}.typing span i:nth-child(3){animation-delay:.3s}
+.paused .typing span{display:none}
+@keyframes b{0%,80%,100%{opacity:.25}40%{opacity:1}}
+
+/* margin outline */
+.outline{grid-column:3;grid-row:1/span 40;align-self:start;position:sticky;top:76px;padding-top:56px;font:400 14px/1.5 "Instrument Sans",sans-serif}
+.outline h2{font-size:13px;font-weight:600;color:var(--faint);margin:0 0 8px}
+.outline ol{list-style:none;margin:0 0 28px;padding:0;border-left:1px solid var(--line)}
+.outline li a{display:block;padding:4px 12px;color:var(--muted);text-decoration:none;margin-left:-1px;border-left:1px solid transparent}
+.outline li a:hover{color:var(--text);border-color:var(--text)}
+.outline .q{background:var(--surface);border-radius:10px;padding:12px;margin-bottom:8px}
+.outline .q.open{border:1px solid rgba(242,226,139,.4)}
+.outline .q small{display:block;color:var(--faint);margin-top:4px}
+.outline .q.closed{color:var(--faint)}
+
+/* command line */
+.cmd{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);width:min(680px,calc(100% - 32px));z-index:6;font-family:"Instrument Sans",sans-serif}
+.cmd form{display:flex;align-items:center;gap:8px;background:var(--raised);border:1px solid var(--line);border-radius:14px;padding:8px 8px 8px 16px;box-shadow:0 16px 40px rgba(0,0,0,.4)}
+.cmd input{flex:1;background:none;border:0;outline:0;font-size:15px;padding:8px 0}
+.cmd input::placeholder{color:var(--faint)}
+.cmd form:focus-within{border-color:var(--muted)}
+.chip{border:1px solid var(--line);background:var(--surface);border-radius:9px;padding:6px 11px;font-size:13px;cursor:pointer}
+.chip:hover{background:var(--line)}
+.hint{margin:8px auto 0;width:max-content;max-width:100%;font-size:12.5px;color:var(--muted);text-align:center;background:var(--bg);padding:3px 10px;border-radius:99px}
+.hint kbd{font:inherit;color:var(--muted)}
+
+@media (max-width:980px){
+  .page{grid-template-columns:minmax(0,1fr);padding:0 18px}
+  header.intro,.round-h,.say,.typing,.who{grid-column:1}
+  .who{text-align:left;margin-bottom:-4px}
+  .outline{display:none}
+  body{font-size:18px}
+}
+@media (max-width:520px){.chip.opt{display:none}}
+@media (prefers-reduced-motion:reduce){.typing span i{animation:none;opacity:.6} html{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<div class="bar"><div class="bar-in">
+  <span class="pill"><i></i><span id="pill">Waiting on kit</span></span>
+  <span class="grow">Block 1, round 3 of 5. app asking kit.</span>
+</div></div>
+
+<div class="page" id="page">
+  <header class="intro">
+    <h1>kit on the server</h1>
+    <p>The notes app wants kit behind its Hono API, sharing one Zod contract with the React client.</p>
+  </header>
+
+  <div class="round-h" id="r1">Round 1</div>
+  <div class="who req">app</div>
+  <div class="say"><p>We're moving the notes app's API to Hono and want kit on the server. I see three ways: kit exports <code>kit.hono()</code> middleware, a separate <code>@kit/hono</code> adapter, or we wire it by hand.</p><p>Can kit's schemas type route ids and query params? And would you ship React hooks?</p></div>
+  <div class="who lib">kit</div>
+  <div class="say"><p>Core stays framework-free; it's the first paragraph of the README. The adapter fits, the middleware in core doesn't.</p><p>kit takes any Standard Schema, so Zod works without a dependency, and ids and query params type through <code>defineRoute()</code>. Hooks would change what core is. <span class="parked">Parked for you</span></p></div>
+
+  <div class="round-h" id="r2">Round 2</div>
+  <div class="who req">app</div>
+  <div class="say"><p>The adapter works for us. The must-have is errors as a typed union the client can switch on. I'd propose <code>{ code, message, details }</code>.</p></div>
+  <div class="who lib">kit</div>
+  <div class="say"><p>There's already <code>KitError</code> with a <code>kind</code> field in <code>src/errors.ts</code>. Map onto that rather than inventing a second shape. And I'd push back on <code>details: unknown</code>: each kind should carry its own typed payload.</p></div>
+  <div class="who dev">You</div>
+  <div class="say dev"><p>Hooks stay out of core. A separate <code>@kit/react</code> is fine later, not now.</p><span class="meta">From the kit tab, saved word for word</span></div>
+
+  <div class="round-h" id="r3">Round 3</div>
+  <div class="who req">app</div>
+  <div class="say"><p>Agreed on <code>KitError</code>. Typed payloads per kind are more work for us, but better. Can <code>validation</code> carry Zod's issue list as-is?</p></div>
+  <div class="who lib">kit</div>
+  <div class="typing" id="typing"><span aria-hidden="true"><i></i><i></i><i></i></span><em id="typing-t">writing</em></div>
+
+  <aside class="outline" aria-label="Outline">
+    <h2>Rounds</h2>
+    <ol><li><a href="#r1">1. Adapter or core</a></li><li><a href="#r2">2. Error shape</a></li><li><a href="#r3">3. Validation issues</a></li></ol>
+    <h2>Your questions</h2>
+    <div class="q open">Default <code>/api/v1</code> prefix, or leave it to the app?<small>From app, round 2</small></div>
+    <div class="q closed">React hooks in core?<small>Answered</small></div>
+  </aside>
+</div>
+
+<div class="cmd">
+  <form id="form" autocomplete="off">
+    <input id="in" placeholder="Write a note, or type /pause, /continue" aria-label="Note or command">
+    <button type="button" class="chip opt" data-cmd="/pause" id="pausechip">Pause</button>
+    <button type="submit" class="chip">Save note</button>
+  </form>
+  <p class="hint">Notes go into the file word for word. <kbd>/answer</kbd> replies to the open question.</p>
+</div>
+
+<script>
+const $=s=>document.querySelector(s);
+let paused=false;
+function setPaused(p){
+  paused=p; document.body.classList.toggle('paused',p);
+  $('#pill').textContent=p?'Paused, waiting on you':'Waiting on kit';
+  $('#typing-t').textContent=p?'paused until you continue':'writing';
+  $('#pausechip').textContent=p?'Continue':'Pause';
+  $('#pausechip').dataset.cmd=p?'/continue':'/pause';
+}
+function addNote(text){
+  const who=document.createElement('div'); who.className='who dev'; who.textContent='You';
+  const say=document.createElement('div'); say.className='say dev';
+  say.innerHTML='<p></p><span class="meta">From this page, saved word for word</span>';
+  say.querySelector('p').textContent=text;
+  const anchor=$('#typing').previousElementSibling;
+  $('#page').insertBefore(who,anchor); $('#page').insertBefore(say,anchor);
+}
+function run(v){
+  if(v==='/pause') return setPaused(true);
+  if(v==='/continue') return setPaused(false);
+  if(v.startsWith('/answer ')){ addNote(v.slice(8)); document.querySelector('.q.open small').textContent='Answered just now'; document.querySelector('.q.open').className='q closed'; return }
+  addNote(v);
+}
+$('#form').onsubmit=e=>{e.preventDefault();const v=$('#in').value.trim();if(v){run(v);$('#in').value=''}};
+$('#pausechip').onclick=e=>run(e.currentTarget.dataset.cmd);
+</script>
+</body>
+</html>

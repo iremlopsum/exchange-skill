@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exchange — The Desk</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wdth,wght@12..96,75..100,400..800&family=Onest:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#1B1720; --rail:#16131A; --surface:#241F2B; --raised:#2D2735; --line:#3A3245;
+  --text:#EFEAF3; --muted:#A79DB2; --faint:#6E6479;
+  --call:#F4D35E; --call-dim:rgba(244,211,94,.10);
+  --agree:#9ED9B5; --dispute:#F2A08F; --park:#B9A7F0;
+}
+*{box-sizing:border-box}
+html{color-scheme:dark}
+body{margin:0;background:var(--bg);color:var(--text);font:400 15px/1.55 Onest,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+button,textarea{font:inherit;color:inherit}
+code{font-size:.9em;background:var(--raised);padding:.08em .35em;border-radius:5px}
+:focus-visible{outline:2px solid var(--call);outline-offset:2px}
+.app{display:grid;grid-template-columns:268px 1fr;min-height:100vh}
+
+/* rail: all exchanges */
+.rail{background:var(--rail);border-right:1px solid var(--line);padding:22px 14px;display:flex;flex-direction:column;gap:4px}
+.brand{font:700 20px/1 "Bricolage Grotesque";font-stretch:80%;padding:0 10px 18px}
+.rail h2{font-size:13px;font-weight:500;color:var(--faint);margin:14px 10px 6px}
+.ex{display:grid;grid-template-columns:10px 1fr;gap:10px;align-items:start;text-align:left;width:100%;background:none;border:0;border-radius:10px;padding:10px;cursor:pointer}
+.ex:hover{background:var(--surface)}
+.ex.on{background:var(--surface)}
+.dot{width:10px;height:10px;border-radius:50%;margin-top:6px;background:var(--faint)}
+.dot.you{background:var(--call)} .dot.live{background:var(--agree)}
+.ex b{display:block;font-weight:500}
+.ex span{display:block;color:var(--muted);font-size:13px}
+
+/* main */
+main{padding:40px clamp(20px,4vw,56px) 64px;max-width:1080px}
+.crumb{color:var(--muted);font-size:14px}
+.crumb a{color:inherit}
+.hero{margin:14px 0 6px;font:700 clamp(34px,5.4vw,62px)/1.02 "Bricolage Grotesque";font-stretch:78%;letter-spacing:-.02em;max-width:18ch;text-wrap:balance}
+.hero .who{color:var(--agree)}
+.paused .hero .who{color:var(--call)}
+.sub{color:var(--muted);margin:0 0 22px;max-width:60ch}
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin-bottom:44px}
+.btn{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:10px 18px;cursor:pointer;font-weight:500}
+.btn:hover{background:var(--raised)}
+.btn.solid{background:var(--call);border-color:var(--call);color:#221C08}
+.btn.solid:hover{filter:brightness(1.06)}
+.btn.quiet{border-color:transparent;background:none;color:var(--muted)}
+
+section{margin-bottom:48px}
+h3.sec{font:600 22px/1.2 "Bricolage Grotesque";font-stretch:85%;margin:0 0 4px}
+.sec-sub{color:var(--muted);margin:0 0 18px;font-size:14px}
+
+/* questions for you */
+.call{background:var(--call-dim);border:1px solid rgba(244,211,94,.3);border-radius:18px;padding:20px 22px;margin-bottom:12px}
+.call p{margin:0 0 4px;font-size:17px;font-weight:500;max-width:64ch}
+.call small{color:var(--muted)}
+.sides{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0}
+.side{background:var(--surface);border-radius:12px;padding:12px 14px;font-size:14px}
+.side b{display:block;font-weight:600;margin-bottom:2px}
+.answer{display:flex;gap:10px;align-items:flex-end}
+.answer textarea{flex:1;min-height:46px;resize:vertical;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:11px 13px}
+.call.done{background:var(--surface);border-color:var(--line)}
+.call.done .sides,.call.done .answer{display:none}
+.call .given{display:none;margin-top:10px;padding-left:12px;border-left:2px solid var(--call)}
+.call.done .given{display:block}
+
+/* standings */
+.board{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.col{background:var(--surface);border-radius:16px;padding:16px;border-top:3px solid}
+.col.a{border-color:var(--agree)} .col.d{border-color:var(--dispute)} .col.p{border-color:var(--park)}
+.col h4{margin:0 0 10px;font-size:15px;font-weight:600;display:flex;justify-content:space-between}
+.col h4 span{color:var(--muted);font-weight:400}
+.col ul{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.col li{background:var(--raised);border-radius:10px;padding:10px 12px;font-size:14px}
+
+/* latest */
+.feed{list-style:none;margin:0;padding:0;border-left:1px solid var(--line)}
+.feed li{position:relative;padding:0 0 18px 22px}
+.feed li::before{content:"";position:absolute;left:-5px;top:7px;width:9px;height:9px;border-radius:50%;background:var(--faint)}
+.feed li.you::before{background:var(--call)}
+.feed b{font-weight:600}
+.feed p{margin:2px 0 0;color:var(--muted);max-width:66ch}
+
+/* drawer */
+.drawer{position:fixed;inset:0 0 0 auto;width:min(560px,100%);background:var(--surface);border-left:1px solid var(--line);transform:translateX(100%);transition:transform .28s ease;z-index:10;overflow:auto;padding:28px}
+.drawer.open{transform:none}
+.drawer h3{font:600 22px "Bricolage Grotesque";margin:0 0 18px}
+.msg{margin-bottom:18px}
+.msg b{font-weight:600}
+.msg p{margin:4px 0 0;color:var(--muted)}
+.close{position:absolute;top:20px;right:20px}
+
+@media (max-width:900px){
+  .app{grid-template-columns:1fr}
+  .rail{flex-direction:row;overflow-x:auto;padding:12px 16px;border-right:0;border-bottom:1px solid var(--line);gap:6px}
+  .brand,.rail h2{display:none}
+  .ex{min-width:220px}
+  .board,.sides{grid-template-columns:1fr}
+  main{padding:28px 16px 48px}
+}
+@media (prefers-reduced-motion:reduce){.drawer{transition:none}}
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="rail" aria-label="Exchanges">
+    <div class="brand">Exchanges</div>
+    <h2>Open</h2>
+    <button class="ex on"><i class="dot live"></i><span><b>kit on the server</b><span>kit is replying</span></span></button>
+    <button class="ex"><i class="dot you"></i><span><b>Batch writes in kvlite</b><span>2 questions for you</span></span></button>
+    <h2>Finished</h2>
+    <button class="ex"><i class="dot"></i><span><b>Retry hooks in fetchy</b><span>Plan agreed on 3 Dec</span></span></button>
+  </nav>
+
+  <main id="main">
+    <div class="crumb">app asking kit. Block 1, round 3 of 5. <a href="#" id="file">Open the file</a></div>
+    <h1 class="hero" id="hero"><span class="who">kit</span> is writing round&nbsp;3</h1>
+    <p class="sub" id="sub">app asked whether validation errors can carry Zod's issue list unchanged. Nothing needs you right now, apart from the question below.</p>
+    <div class="actions">
+      <button class="btn" id="pause">Pause</button>
+      <button class="btn quiet" id="read">Read the whole exchange</button>
+    </div>
+
+    <section aria-labelledby="calls">
+      <h3 class="sec" id="calls">Your call</h3>
+      <p class="sec-sub">Your answer is saved word for word and both agents read it before they reply.</p>
+      <article class="call" id="q1">
+        <p>Should kit mount its routes under <code>/api/v1</code> by default, or leave the prefix to the app?</p>
+        <small>Raised by app in round 2</small>
+        <div class="sides">
+          <div class="side"><b>app</b>A default saves every app the same line of setup.</div>
+          <div class="side"><b>kit</b>Core never assumes a URL layout today; a default would be the first.</div>
+        </div>
+        <div class="answer">
+          <textarea id="a1" placeholder="Decide, or point them somewhere" aria-label="Your answer"></textarea>
+          <button class="btn solid" id="send1">Send answer</button>
+        </div>
+        <div class="given" id="given1"></div>
+      </article>
+      <article class="call done">
+        <p>Should kit ship React hooks in core?</p>
+        <small>You answered in round 2</small>
+        <div class="given">Hooks stay out of core. A separate <code>@kit/react</code> is fine later, not now.</div>
+      </article>
+    </section>
+
+    <section aria-labelledby="stand">
+      <h3 class="sec" id="stand">Where they stand</h3>
+      <p class="sec-sub">Pulled from the replies so far. This becomes the action plan when they agree.</p>
+      <div class="board">
+        <div class="col a"><h4>Agreed <span>3</span></h4><ul>
+          <li>Hono support ships as <code>@kit/hono</code>, not in core</li>
+          <li>Validation accepts any Standard Schema, so Zod needs no dependency</li>
+          <li>Errors map onto <code>KitError</code> kinds</li></ul></div>
+        <div class="col d"><h4>Still arguing <span>1</span></h4><ul>
+          <li>Whether <code>validation</code> errors carry Zod's issues as-is or a kit-owned shape</li></ul></div>
+        <div class="col p"><h4>Waiting on you <span>1</span></h4><ul>
+          <li>Default <code>/api/v1</code> prefix</li></ul></div>
+      </div>
+    </section>
+
+    <section aria-labelledby="latest">
+      <h3 class="sec" id="latest">Latest</h3>
+      <ol class="feed" id="feed">
+        <li><b>app, round 3</b><p>Fine with typed payloads per kind. Asks if validation can carry Zod's issue list as-is.</p></li>
+        <li class="you"><b>You, from the kit tab</b><p>Hooks stay out of core. A separate @kit/react is fine later, not now.</p></li>
+        <li><b>kit, round 2</b><p>Map errors onto KitError instead of a new shape. Pushes back on details: unknown.</p></li>
+      </ol>
+    </section>
+  </main>
+</div>
+
+<aside class="drawer" id="drawer" aria-label="Full exchange">
+  <button class="btn close" id="close">Close</button>
+  <h3>The whole exchange</h3>
+  <div class="msg"><b>app, round 1</b><p>Moving the API to Hono. Options: kit.hono() middleware, a @kit/hono adapter, or wiring it by hand. Can schemas type ids and query params? React hooks?</p></div>
+  <div class="msg"><b>kit, round 1</b><p>Core stays framework-free, so the adapter. Any Standard Schema works. Hooks would change what core is, so that one is parked for the developer.</p></div>
+  <div class="msg"><b>app, round 2</b><p>Adapter works. Must-have: typed error union. Proposes { code, message, details }.</p></div>
+  <div class="msg"><b>kit, round 2</b><p>Use KitError's kind (src/errors.ts:14). Each kind gets its own typed payload instead of details: unknown.</p></div>
+  <div class="msg"><b>You</b><p>Hooks stay out of core. A separate @kit/react is fine later, not now.</p></div>
+  <div class="msg"><b>app, round 3</b><p>Agreed. Can validation carry Zod's issue list as-is?</p></div>
+</aside>
+
+<script>
+const $=s=>document.querySelector(s);
+let paused=false;
+$('#pause').onclick=()=>{
+  paused=!paused; document.body.classList.toggle('paused',paused);
+  $('#pause').textContent=paused?'Continue':'Pause';
+  $('#pause').classList.toggle('solid',paused);
+  $('#hero').innerHTML=paused?'Paused. <span class="who">You</span> have the floor':'<span class="who">kit</span> is writing round 3';
+  $('#sub').textContent=paused?'Both agents are waiting. Add a note or answer the question, then continue.':"app asked whether validation errors can carry Zod's issue list unchanged. Nothing needs you right now, apart from the question below.";
+};
+$('#send1').onclick=()=>{
+  const v=$('#a1').value.trim(); if(!v) return;
+  $('#given1').textContent=v; $('#q1').classList.add('done');
+  $('#q1 small').textContent='You answered just now';
+  const li=document.createElement('li'); li.className='you';
+  li.innerHTML='<b>You, from this page</b><p></p>'; li.querySelector('p').textContent=v;
+  $('#feed').prepend(li);
+};
+$('#read').onclick=()=>{$('#drawer').classList.add('open');$('#close').focus()};
+$('#close').onclick=()=>{$('#drawer').classList.remove('open');$('#read').focus()};
+document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#drawer').classList.remove('open')});
+$('#file').onclick=e=>e.preventDefault();
+</script>
+</body>
+</html>

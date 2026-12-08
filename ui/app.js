@@ -207,7 +207,10 @@ function draw() {
 async function load() {
   const res = await fetch(`/api/x/${encodeURIComponent(id)}`);
   if (!res.ok) {
-    $('#chat').innerHTML = `<div class="banner"><h2>No exchange called "${esc(id)}"</h2><p><a href="/">See all exchanges</a></p></div>`;
+    const r = await res.json().catch(() => ({}));
+    $('#chat').innerHTML = res.status === 404
+      ? `<div class="banner"><h2>No exchange called "${esc(id)}"</h2><p><a href="/">See all exchanges</a></p></div>`
+      : `<div class="banner"><h2>This exchange can't be read</h2><p>${esc(r.message || `The server answered ${res.status}.`)}</p></div>`;
     return;
   }
   doc = await res.json();

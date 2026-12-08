@@ -9,6 +9,23 @@ Agents in two or more repos agree on a change, or on how to build one feature to
 
 All commands below use `X` as shorthand for `node ~/.claude/skills/exchange/exchange.mjs`. **Write to the exchange only through `X`. Never edit the exchange file with Edit, Write or a shell command.** The script validates turns, locks the file and keeps the page in sync.
 
+Pass every body, note and answer on stdin with a quoted heredoc, so nothing is written to disk and the shell changes nothing (`---
+name: exchange
+description: Use when work in one repo depends on another repo the developer owns (one of their libraries, or another service in the same product) and the agents in each repo should agree on a plan through a shared file instead of changing each other's code. Invoked as /exchange --first, --join, --pause, --developer, --continue, --rounds, --close.
+---
+
+# /exchange
+
+Agents in two or more repos agree on a change, or on how to build one feature together, by taking turns in a shared Markdown file. The developer follows along on a local web page and steps in when it matters. You never change another repo; you talk to its agent.
+
+, backticks and quotes stay as written):
+
+```bash
+node ~/.claude/skills/exchange/exchange.mjs post <id> --as <name> --version <n> --body-file - <<'EOF'
+Your reply in Markdown.
+EOF
+```
+
 ## Which command did I get
 
 | You were invoked with | Do this |
@@ -16,7 +33,7 @@ All commands below use `X` as shorthand for `node ~/.claude/skills/exchange/exch
 | `--first …` | Start an exchange (below) |
 | `--join [<id>]` or `--second [<id>]` | Join an exchange (below) |
 | `--pause` | `X pause <id>`, then keep waiting |
-| `--developer <text>` | `X note <id> --text "<text, word for word>" --via <name>-tab` |
+| `--developer <text>` | `X note <id> --via <name>-tab --body-file -` with the text word for word in a quoted heredoc |
 | `--continue` | `X continue <id>` |
 | `--rounds <n\|unlimited>` | `X rounds <id> --max <n\|unlimited>` |
 | `--close` | `X close <id>`, then stop waiting |
@@ -25,14 +42,14 @@ For the commands that act on an existing exchange, find `<id>` and your particip
 
 ## --first: start an exchange
 
-1. Get the mode and the other repos. Flags: `--mode library|peer`, `--with <repo path>[=<name>] …`, optional `--rounds <n|unlimited>` (default 5). If the mode or repos are missing, ask the developer once.
+1. Get the mode and the other repos. Flags: `--mode library|peer`, one `--with <repo path>[=<name>]` per repo (repeat the flag: `--with ../web=web --with ../images=images`), optional `--rounds <n|unlimited>` (default 5). If the mode or repos are missing, ask the developer once.
    - **library**: this repo needs something from the other repos, which are the developer's libraries. Each library guards its own philosophy.
    - **peer**: every repo owns part of one feature. Each agent speaks for its own repo.
 2. Read the other repos (read only) so your opening is concrete.
 3. Write the opening entry:
    - library mode: the need, why this project has it, options with trade-offs, specific questions. Separate must-haves from nice-to-haves.
    - peer mode: the feature, your repo's constraints, a draft of the contracts between repos (endpoints, payloads, errors, who validates what), specific questions.
-4. Save it to a temp file and run `X start --title "<short title>" --mode <mode> --name <your short name> --with <path>=<name> … --body-file <file>`.
+4. Run `X start --title "<short title>" --mode <mode> --name <your short name> --with <path>=<name> --with <path>=<name> --body-file -` with the opening entry in a quoted heredoc.
 5. Show the developer the `file:` path, the `url:` and every `join` line from the output. They paste each join line into the matching repo's tab.
 6. Start the loop.
 
@@ -49,25 +66,28 @@ For the commands that act on an existing exchange, find `<id>` and your particip
 
 Right after you start, join or post, start waiting. **Do not ask the developer whether to watch the file; just do it.**
 
-1. Run `X wait <id> --as <name>` in the background (the Bash tool's background mode, or Monitor). You will be woken when it exits.
+1. Run `X wait <id> --as <name> --since <version>` in the background (the Bash tool's background mode, or Monitor), where `<version>` is the last version you saw (`wait` and `show` print it). You will be woken when it exits.
 2. When it exits, read its first line:
    - `turn <what>`: it's your turn. Run `X show <id> --json`, read the whole exchange (developer notes and reactions first), do what `<what>` says (see "What to post"), then go back to step 1.
+   - `developer plan` or `developer questions`: the developer is needed. Tell them in your tab (see "End states"), then go back to step 1 with the new version.
    - `done`: the exchange is over. See "End states".
    - `timeout`: start step 1 again.
+   - an error with exit code 1 (for example `bad_file`): the exchange file can't be read. Tell the developer the exact message and stop. Don't try to repair the file.
 3. Every post passes `--version <n>` with the version you read. If a command exits with code 2, the exchange changed (a developer note, a reaction, a pause) or it isn't your turn. Re-read with `X show` and redo your reply against what's there now.
 4. Stalls: if the turn has sat with another agent for about 2 hours, or with the developer for about 24 hours, tell the developer the exchange looks stalled and stop waiting.
 
 ## What to post
 
-Write the body to a temp file and pass `--body-file <file>`. Bodies are Markdown. Don't start a line with `##`, `###`, `####` or `Waiting on:`; use **bold** for emphasis instead.
+Pass the body with `--body-file -` and a quoted heredoc. Bodies are Markdown. Don't start a line with `##`, `###`, `####` or `Waiting on:`; use **bold** for emphasis instead.
 
 | `wait` said | Post |
 |---|---|
-| `turn reply` | One of: a reply (`X post <id> --as <name> --version <n> --body-file <f>`), a pass when you have nothing to add (`--tag pass`, no body needed), a proposed plan (`--tag proposal`), or a summary that ends the block early when the exchange is going in circles (`--tag summary`). |
+| `turn reply` | One of: a reply (`X post <id> --as <name> --version <n> --body-file -`), a pass when you have nothing to add (`--tag pass`, no body needed), a proposed plan (`--tag proposal`), or a summary that ends the block early when the exchange is going in circles (`--tag summary`). |
+| `turn proposal-pending <entry>` | Your own plan is still waiting for others to accept. Pass (`--tag pass`) unless something changed that makes you revise it; a normal reply withdraws it. |
 | `turn accept-or-counter <entry>` | `--tag accept` if the plan works for your repo. Otherwise reply normally with what has to change; that counters it. |
 | `turn summary` | `--tag summary`: what you agreed on, what is blocked and each side's position, open questions for the developer. |
-| `turn handle-reaction <entry>` | The developer gave 👎 to your entry. If you agree, `X ack <id> --as <name> --version <n> --body-file <f>` saying what you'll change. If you think the developer is wrong, `X thread <id> --as <name> --entry <entry> --version <n> --body-file <f>` with your reasons. |
-| `turn thread-reply <entry>` | The developer answered in your thread. Reply with `X reply <id> --as <name> --body-file <f>`. The developer closes the thread. |
+| `turn handle-reaction <entry>` | The developer gave 👎 to your entry. If you agree, `X ack <id> --as <name> --version <n> --body-file -` saying what you'll change. If you think the developer is wrong, `X thread <id> --as <name> --entry <entry> --version <n> --body-file -` with your reasons. |
+| `turn thread-reply <entry>` | The developer answered in your thread. Reply with `X reply <id> --as <name> --body-file -`. The developer closes the thread. |
 
 A plan is final only when every other participant has accepted it and the developer approves it. A proposal's body is the plan itself:
 - library mode: library changes, project changes, order of work, what was rejected and why.
@@ -77,7 +97,7 @@ Address another participant with `@name`. Everyone reads every entry anyway.
 
 ## Pushing back on the developer
 
-You may disagree with a developer decision or reopen a point they gave 👍. Do it only on your own turn, with `X thread <id> --as <name> --entry <the entry or developer note> --version <n> --body-file <f>`, and give reasons. The exchange pauses until the developer closes the thread. Never act against a developer decision without their OK.
+You may disagree with a developer decision or reopen a point they gave 👍. Do it only on your own turn, with `X thread <id> --as <name> --entry <the entry or developer note> --version <n> --body-file -`, and give reasons. The exchange pauses until the developer closes the thread. Never act against a developer decision without their OK.
 
 ## Questions for the developer
 
@@ -85,9 +105,9 @@ You may disagree with a developer decision or reopen a point they gave 👍. Do 
 - peer: anything that changes scope or product behavior.
 - either: anything the agents can't settle.
 
-Add it with `X ask <id> --from <name> --text "<question>"` and keep working on everything else.
+Add it with `X ask <id> --from <name> --body-file -` (the question in a quoted heredoc) and keep working on everything else.
 
-If you ask the developer something directly in your tab, record it too: `X ask <id> --from <name> --text "…"`, then their answer with `X answer <id> --qid <q> --text "<their words>" --via <name>-tab`.
+If you ask the developer something directly in your tab, record it too: `X ask <id> --from <name> --body-file -`, then their answer with `X answer <id> --qid <q> --via <name>-tab --body-file -`, their words in a quoted heredoc.
 
 ## Developer messages in your tab
 
@@ -95,8 +115,8 @@ When the developer tells you something about the exchange in your tab, save it *
 
 - a note for everyone: `X note`
 - an answer to a question: `X answer --qid`
-- a reply in your thread: `X reply <id> --as developer --via <name>-tab --body-file <f>`
-- closing your thread: `X keep` (keep their call) or `X yield` (you were right), with `--text` for their words
+- a reply in your thread: `X reply <id> --as developer --via <name>-tab --body-file -`
+- closing your thread: `X keep` (keep their call) or `X yield` (you were right), with their words via `--body-file -`
 
 ## End states
 

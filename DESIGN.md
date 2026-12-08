@@ -196,7 +196,8 @@ Waiting on: images
 ```
 
 - Entry ids: `b<block>-r<round>-<name>` for participant entries, `b<block>-n<k>-developer` for
-  developer notes, `b<block>-a<k>-<name>` for 👎 acknowledgements. The page uses ids for
+  developer notes, `b<block>-a<k>-<name>` for 👎 acknowledgements, `b<block>-s-<name>` for end-of-block
+  summaries. The page uses ids for
   reactions and threads.
 - Entry tags: `pass`, `proposal`, `accept`, `summary`, `ack`.
 - The **last line** is the only source of truth for whose turn it is:

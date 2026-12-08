@@ -18,7 +18,7 @@ const OPTIONS = {
   body: { type: 'string' }, 'body-file': { type: 'string' }, dir: { type: 'string' }, as: { type: 'string' },
   from: { type: 'string' }, version: { type: 'string' }, tag: { type: 'string' }, text: { type: 'string' },
   qid: { type: 'string' }, via: { type: 'string' }, entry: { type: 'string' }, kind: { type: 'string' },
-  reason: { type: 'string' }, timeout: { type: 'string' }, poll: { type: 'string' },
+  reason: { type: 'string' }, timeout: { type: 'string' }, poll: { type: 'string' }, since: { type: 'string' },
   json: { type: 'boolean' }, foreground: { type: 'boolean' },
 };
 
@@ -39,6 +39,13 @@ function repoRoot(dir) {
 const abs = (p) => { try { return realpathSync(p); } catch { return p; } };
 
 const version = (o) => Number(need(o.version, 'version'));
+// Developer and agent text can come from --text or, to avoid shell quoting, --body-file (- for stdin).
+function textOf(o, { required = true } = {}) {
+  if (o.text !== undefined) return o.text;
+  if (o['body-file'] !== undefined) return body(o);
+  if (required) throw new ExchangeError('bad_state', 'Missing --text or --body-file');
+  return '';
+}
 const change = (id, fn, o) => mutate(id, fn, o.version !== undefined ? { expectVersion: Number(o.version) } : {});
 
 function summary(doc) {
@@ -69,7 +76,8 @@ async function startServer() {
 }
 
 const commands = {
-  async start(o) {
+  async start(o, _id, extra) {
+    if (extra.length) throw new ExchangeError('bad_state', `Unexpected argument "${extra[0]}". Give each repo its own --with, for example --with ../web=web --with ../api=api`);
     const starterPath = abs(repoRoot(o.starter ?? process.cwd()));
     const taken = [];
     const starter = { name: o.name ?? nameFor(starterPath, taken), path: starterPath };
@@ -93,13 +101,14 @@ const commands = {
     }
   },
   find(o) {
+    for (const r of listExchanges().filter((x) => x.error)) console.error(`can't read ${r.id}: ${r.error}`);
     const found = findForRepo(o.dir ?? process.cwd());
     console.log(found.length ? found.map((f) => `${f.doc.meta.id} ${f.name}`).join('\n') : 'none');
   },
   async join(o, id) { await change(id, (d) => S.join(d, { name: need(o.as, 'as') }), o); console.log(summary(readExchange(id))); },
   list() {
     const rows = listExchanges();
-    console.log(rows.length ? rows.map((r) => `${r.id}  ${r.status}  waiting on ${r.waitingOn}  (${r.participants.join(', ')})`).join('\n') : 'none');
+    console.log(rows.length ? rows.map((r) => (r.error ? `${r.id}  can't be read: ${r.error}` : `${r.id}  ${r.status}  waiting on ${r.waitingOn}  (${r.participants.join(', ')})`)).join('\n') : 'none');
   },
   show(o, id) {
     const doc = readExchange(id);
@@ -110,9 +119,9 @@ const commands = {
     const d = await mutate(id, (x) => S.post(x, { name: need(o.as, 'as'), body: body(o, { required: tag !== 'pass' }), tag }), { expectVersion: version(o) });
     console.log(`posted. waiting on: ${d.waitingOn}`);
   },
-  async ask(o, id) { await change(id, (d) => S.ask(d, { from: need(o.from, 'from'), text: need(o.text, 'text') }), o); console.log('question added'); },
-  async answer(o, id) { await change(id, (d) => S.answer(d, { qid: need(o.qid, 'qid'), text: need(o.text, 'text'), via: need(o.via, 'via') }), o); console.log('answered'); },
-  async note(o, id) { await change(id, (d) => S.note(d, { text: need(o.text, 'text'), via: need(o.via, 'via') }), o); console.log('note saved'); },
+  async ask(o, id) { await change(id, (d) => S.ask(d, { from: need(o.from, 'from'), text: textOf(o) }), o); console.log('question added'); },
+  async answer(o, id) { await change(id, (d) => S.answer(d, { qid: need(o.qid, 'qid'), text: textOf(o), via: need(o.via, 'via') }), o); console.log('answered'); },
+  async note(o, id) { await change(id, (d) => S.note(d, { text: textOf(o), via: need(o.via, 'via') }), o); console.log('note saved'); },
   async pause(o, id) { await change(id, S.pause, o); console.log('paused'); },
   async continue(o, id) { const d = await change(id, S.resume, o); console.log(`continued. waiting on: ${d.waitingOn}`); },
   async rounds(o, id) { await change(id, (d) => S.setRounds(d, { maxRounds: rounds(need(o.max, 'max')) }), o); console.log('round limit set'); },
@@ -132,13 +141,13 @@ const commands = {
     await change(id, (d) => S.threadReply(d, { author, body: body(o), via: author === 'developer' ? need(o.via, 'via') : null }), o);
     console.log('replied');
   },
-  async keep(o, id) { await change(id, (d) => S.closeThread(d, { outcome: 'keep', text: o.text ?? '', via: need(o.via, 'via') }), o); console.log('thread closed'); },
-  async yield(o, id) { await change(id, (d) => S.closeThread(d, { outcome: 'yield', text: o.text ?? '', via: need(o.via, 'via') }), o); console.log('thread closed'); },
+  async keep(o, id) { await change(id, (d) => S.closeThread(d, { outcome: 'keep', text: textOf(o, { required: false }), via: need(o.via, 'via') }), o); console.log('thread closed'); },
+  async yield(o, id) { await change(id, (d) => S.closeThread(d, { outcome: 'yield', text: textOf(o, { required: false }), via: need(o.via, 'via') }), o); console.log('thread closed'); },
   async approve(o, id) { await change(id, S.approve, o); console.log('plan approved'); },
-  async sendback(o, id) { await change(id, (d) => S.sendBack(d, { text: need(o.text, 'text'), via: need(o.via, 'via') }), o); console.log('plan sent back'); },
+  async sendback(o, id) { await change(id, (d) => S.sendBack(d, { text: textOf(o), via: need(o.via, 'via') }), o); console.log('plan sent back'); },
   async wait(o, id) {
-    const r = await waitFor(id, need(o.as, 'as'), { timeoutMs: Number(o.timeout ?? 1800) * 1000, pollMs: Number(o.poll ?? 2000) });
-    console.log(r.result === 'turn' ? `turn ${r.expect}` : r.result);
+    const r = await waitFor(id, need(o.as, 'as'), { timeoutMs: Number(o.timeout ?? 1800) * 1000, pollMs: Number(o.poll ?? 2000), since: o.since === undefined ? undefined : Number(o.since) });
+    console.log(r.result === 'turn' ? `turn ${r.expect}` : r.result === 'developer' ? `developer ${r.doc.meta.status}` : r.result);
     if (r.doc) console.log(`version: ${r.doc.meta.version}`);
   },
   async serve(o) {
@@ -163,7 +172,7 @@ async function main() {
     else args.push(rest[i]);
   }
   const { values, positionals } = parseArgs({ args, options: OPTIONS, allowPositionals: true });
-  await commands[cmd](values, positionals[0]);
+  await commands[cmd](values, positionals[0], positionals);
 }
 
 main().catch((e) => {

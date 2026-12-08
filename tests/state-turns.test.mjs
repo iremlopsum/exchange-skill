@@ -61,7 +61,7 @@ test('summary tag in talk phase ends the block early and counts as that summary'
 
 test('proposal accepted by both others gives status plan with outcome = proposal body', () => {
   let d = say(P(), 'web', 'proposal', 'THE PLAN');
-  assert.deepEqual(openProposal(d), { entry: 'b1-r1-web', accepted: [] });
+  assert.deepEqual(openProposal(d), { entry: 'b1-r1-web', author: 'web', accepted: [] });
   d = say(d, 'images', 'accept');
   assert.equal(d.meta.status, 'open');
   d = say(d, 'bff', 'accept');

@@ -91,3 +91,10 @@ test('a pass needs no body, and developer commands work without a version', () =
   assert.equal(cli(['continue', id]).code, 0);
   assert.match(cli(['show', id]).out, /waiting on: images/);
 });
+
+test('a --body or --text value that starts with "-" is accepted', () => {
+  start(); joinAll();
+  const r = post('web', ['--body', '- one\n- two']);
+  assert.equal(r.code, 0, r.err);
+  assert.equal(cli(['note', id, '--text', '-- dashes first', '--via', 'page']).code, 0);
+});

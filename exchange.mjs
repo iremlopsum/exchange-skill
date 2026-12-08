@@ -154,7 +154,15 @@ async function main() {
     console.error(`usage: exchange.mjs <${Object.keys(commands).join('|')}> [id] [options]`);
     process.exit(1);
   }
-  const { values, positionals } = parseArgs({ args: rest, options: OPTIONS, allowPositionals: true });
+  // parseArgs rejects "--body - item" as ambiguous; Markdown bodies often start with "-",
+  // so string options always take the next argument as their value.
+  const args = [];
+  for (let i = 0; i < rest.length; i++) {
+    const name = rest[i].startsWith('--') ? rest[i].slice(2) : null;
+    if (name && OPTIONS[name]?.type === 'string' && i + 1 < rest.length) args.push(`--${name}=${rest[++i]}`);
+    else args.push(rest[i]);
+  }
+  const { values, positionals } = parseArgs({ args, options: OPTIONS, allowPositionals: true });
   await commands[cmd](values, positionals[0]);
 }
 

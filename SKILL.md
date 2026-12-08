@@ -9,16 +9,7 @@ Agents in two or more repos agree on a change, or on how to build one feature to
 
 All commands below use `X` as shorthand for `node ~/.claude/skills/exchange/exchange.mjs`. **Write to the exchange only through `X`. Never edit the exchange file with Edit, Write or a shell command.** The script validates turns, locks the file and keeps the page in sync.
 
-Pass every body, note and answer on stdin with a quoted heredoc, so nothing is written to disk and the shell changes nothing (`---
-name: exchange
-description: Use when work in one repo depends on another repo the developer owns (one of their libraries, or another service in the same product) and the agents in each repo should agree on a plan through a shared file instead of changing each other's code. Invoked as /exchange --first, --join, --pause, --developer, --continue, --rounds, --close.
----
-
-# /exchange
-
-Agents in two or more repos agree on a change, or on how to build one feature together, by taking turns in a shared Markdown file. The developer follows along on a local web page and steps in when it matters. You never change another repo; you talk to its agent.
-
-, backticks and quotes stay as written):
+Pass every body, note and answer on stdin with a quoted heredoc, so nothing is written to disk and the shell changes nothing (`$`, backticks and quotes stay as written):
 
 ```bash
 node ~/.claude/skills/exchange/exchange.mjs post <id> --as <name> --version <n> --body-file - <<'EOF'

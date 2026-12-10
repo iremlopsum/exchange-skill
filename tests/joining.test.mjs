@@ -79,6 +79,41 @@ test('join without an id rejoins the exchange where this repo is marked rejoin, 
   assert.equal(d.participants[1].state, 'joined');
 });
 
+test('join without an id from an already joined repo rejoins its own exchange, even with another gathering', () => {
+  const web = repo('shelf-web');
+  const id = startCli(repo('shelf-bff'), 'One');
+  assert.equal(cli(['join', id, '--dir', web]).code, 0);
+  startCli(repo('other-bff'), 'Two');
+  const r = cli(['join', '--dir', web]);
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, new RegExp(`^id: ${id}$`, 'm'));
+  assert.equal(readExchange(id).participants.length, 2);
+});
+
+test('join without an id brings back a participant that left', () => {
+  const web = repo('shelf-web');
+  const id = startCli(repo('shelf-bff'));
+  assert.equal(cli(['join', id, '--dir', web]).code, 0);
+  assert.equal(cli(['begin', id]).code, 0);
+  assert.equal(cli(['leave', id, '--as', 'shelf-web']).code, 0);
+  const r = cli(['join', '--dir', web]);
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, new RegExp(`^id: ${id}$`, 'm'));
+  assert.equal(readExchange(id).participants[1].state, 'joined');
+});
+
+test('join without an id exits 2 and lists them when this repo must rejoin two exchanges', async () => {
+  const web = repo('shelf-web');
+  const ids = [startCli(repo('shelf-bff'), 'One'), startCli(repo('other-bff'), 'Two')];
+  for (const id of ids) {
+    assert.equal(cli(['join', id, '--dir', web]).code, 0);
+    await mutate(id, (d) => { d.participants[1].state = 'rejoin'; return d; });
+  }
+  const r = cli(['join', '--dir', web]);
+  assert.equal(r.code, 2);
+  assert.ok(ids.every((id) => r.err.includes(id)), r.err);
+});
+
 test('join picks shelf-web-2 when shelf-web is taken', () => {
   const id = startCli(repo('shelf-bff'));
   cli(['join', id, '--dir', repo('shelf-web')]);

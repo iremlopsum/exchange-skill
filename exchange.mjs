@@ -57,11 +57,11 @@ async function startServer() {
   }
 }
 
-// Without an id, join the exchange this repo must rejoin after a migration, else the only
-// one still gathering participants.
+// Without an id, join the open exchange this repo is already in (joined, left or marked
+// rejoin), else the only one still gathering participants.
 function pickToJoin(root) {
-  const rejoin = findForRepo(root).filter((f) => f.state === 'rejoin').map((f) => f.doc);
-  const candidates = rejoin.length ? rejoin : findGathering();
+  const mine = findForRepo(root, { left: true }).map((f) => f.doc);
+  const candidates = mine.length ? mine : findGathering();
   if (candidates.length === 1) return candidates[0].meta.id;
   if (candidates.length > 1) {
     throw new ExchangeError('ambiguous', `Several exchanges could be meant: ${candidates.map((d) => d.meta.id).join(', ')}. Run /exchange --join <id>.`);

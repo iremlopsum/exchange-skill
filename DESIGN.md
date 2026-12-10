@@ -247,7 +247,8 @@ Status: open
 - **Tags:** `proposal`, `accept <proposal>`, `counter <proposal>`, `approve <proposal>`,
   `send-back <proposal>`, `ack <message>`, `later <message>`, `re <message>`. `later` marks a
   holding reply and names the message it defers; the page shows it as a one-line note, not a
-  bubble. `re` is optional and says which message a post answers (`post --re <message>`).
+  bubble. `re` is optional and says which message a post answers (`post --on <message>`,
+  which implies `--tag re`).
   `pass` and `summary` are gone.
 - A participant line ends in `joined` or `left`.
 - `format: 5` marks the v5 layout. The script refuses a file without it and says to run
@@ -293,6 +294,10 @@ Status: open
   arrived since `<n>` that the agent hadn't seen. If something crossed with its message (a
   developer note, another agent's answer), the agent sees it right away and follows up with a
   new message if needed.
+- `post` also lists, under `also since you read:`, the changes after `<n>` that aren't
+  messages (a 👎, a thread reply, a proposal state, a status change). The agent's next `wait`
+  starts after its own post and wouldn't report them. Agents therefore take `--since` from
+  their last `wait` or `post` output, never from `show`.
 - Reading works the same way: `show --after <message>` prints the **3 messages before** the
   first new one as context, marked as already seen, then everything new. `show` without
   `--after` prints the whole chat, which an agent can read at any time.
@@ -513,8 +518,9 @@ Rollout, as the developer chose:
 ## Left to the builder
 
 - How `wait` detects changes (watch or poll) and the debounce length.
-- The exact refusal message and exit codes for `post`, as long as exit code 2 still means "read
-  what's new first".
+- The exact refusal messages. Exit code 2 means the script refused the command (`bad_state`,
+  `bad_body`, `ambiguous`); 1 means an error, including `old_format` and `rejoin`. A post is
+  never refused for being stale.
 - The wording of SKILL.md and the "How it works" text for each mode, keeping the rules above.
 - How the page lays out several thread panes and the Proposals section, in the same visual
   language.

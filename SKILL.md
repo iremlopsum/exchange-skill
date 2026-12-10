@@ -42,7 +42,7 @@ For the commands that act on an existing exchange, find `<id>` and your particip
    - peer mode: the feature, your repo's constraints, a draft of the contracts between repos (endpoints, payloads, errors, who validates what), specific questions.
 4. Run `X start --title "<short title>" --mode <mode> --name <your short name> --body-file -` with the opening in a quoted heredoc.
 5. Show the developer the `file:` path, the `url:` and the `join:` line. They paste the join line into every other repo's tab, then press Start on the page (or tell one agent `/exchange --start`) when everyone is in.
-6. Start the loop with the `version:` that `start` printed. Nothing happens until the developer starts the exchange.
+6. Start the loop with the `version:` that `start` printed. Your opening is `m1-<your name>`, the last message you've seen. Nothing happens until the developer starts the exchange.
 
 ## --join: join an exchange
 
@@ -59,29 +59,29 @@ For the commands that act on an existing exchange, find `<id>` and your particip
 
 Right after you start, join, post or act on a wake, start listening again. **Don't ask the developer whether to listen; just do it.** Never write your own watcher; use `X wait`.
 
-1. Run `X wait <id> --as <name> --since <version>` in the background (the Bash tool's background mode, or Monitor), where `<version>` is the last version you read. `start`, `join`, `show`, `post` and `wait` all print `version: <n>`. You're woken when it exits.
-2. When it exits, read what's new: `X show <id> --after <last message you saw>`. It prints the 3 messages before the new ones as context (already seen), then everything new, then `last message: <id>`. Remember that id and the `version:` at the top for next time. The top of `show` also lists open questions, open proposals, pending 👎 and open threads.
+1. Run `X wait <id> --as <name> --since <version>` in the background (the Bash tool's background mode, or Monitor). You're woken when it exits. `<version>` is the `version:` from your last `start`, `join`, `wait` or `post` output, **never the one from `show`**. `show` is for reading: its version can already include a 👎, a thread reply or a status change you haven't been woken for, and passing it would skip that wake.
+2. When it exits, read what's new: `X show <id> --after <last message you saw>`. The first time, use `--after m1-<your name>` if you started the exchange, or run `X show <id>` to read everything. It prints the 3 messages before the new ones as context (already seen), then everything new, then `last message: <id>`; remember that id for next time. The top of `show` also lists open questions, open proposals, pending 👎 and open threads. If nothing is new, you've already read it (a message you read early can wake you again); just restart `wait`.
 3. Handle the `wait` lines in the order printed. They come most urgent first, one per line, followed by `version: <n>`:
 
 | `wait` said | What it means and what to do |
 |---|---|
 | `closed` | The developer ended the exchange. Tell them in your tab and stop listening. |
-| `paused` | Stop posting and start no new work in your repo. Let running subagents finish their current task, then hold. Keep listening for `open`. |
+| `paused` | Stop posting and start no new work in your repo. Let running subagents finish their current task, then hold. `ack` and `thread` are refused while paused too, so hold those until `open`; the `pending 👎` line at the top of `show` reminds you. Keep listening for `open`. |
 | `open` | The exchange started, or a pause ended. After a pause, read the developer's notes from it first, then carry on. At the start, the joiners answer the opening and the starter answers them. |
 | `thread-reply <message>` | The developer answered in your thread, or closed it. If it's still open, reply with `X reply <id> --as <name> --body-file -`. If it's closed, its outcome is a developer note; follow it. |
 | `handle-reaction <message>` | The developer gave 👎 to your message. See "Reactions". |
 | `mention <message>` | That message names you with `@<name>` and needs your answer. From the developer, it's an instruction to you. |
 | `approved <proposal>` | The developer approved the proposal. Start your tasks from it now, without waiting for a "go" in your tab. |
 | `sent-back <proposal>` | The developer sent it back with a note. Read the note. If the proposal was yours, post a revised one as a new proposal, or drop it. |
-| `approve-wait <proposal>` | Everyone needed has accepted, and it waits for the developer. Tell the developer in one line in your tab that it's waiting on the page. |
+| `approve-wait <proposal>` | Everyone needed has accepted, and it waits for the developer. Tell the developer in one line in your tab that it's waiting on the page. After your own accept, a `proposal <p> [waiting]` line in your post output means the same thing. |
 | `accept-or-counter <proposal>` | A proposal you haven't answered. See "Proposals". |
 | `new <count>` | That many messages arrived from others. Read them and decide whether you have anything to add. |
 | `timeout` | Nothing happened for 30 minutes, which is normal while everyone builds. Start `wait` again. |
 
-4. Act, or stay quiet, then go back to step 1 with the newest version you read.
+4. Act, or stay quiet, then go back to step 1 with the version from your last `wait` or `post`.
 5. Don't use `show --json` in the loop; it's for tools and costs far more tokens.
 
-If a command exits with code 2, it was refused, and the message says why (for example, the exchange is paused, or a body line would break the file). Re-read with `X show` if needed and fix your command. If it exits with code 1, tell the developer the exact message and stop. Don't try to repair the file. If the message says the exchange uses the old format, the developer can run `X migrate`; run it only when they tell you to. If it says to run `/exchange --join`, ask the developer to type that in your tab.
+If a command exits with code 2, it was refused, and the message says why (for example, the exchange is paused, or a body line would break the file). Re-read with `X show` if needed and fix your command. If it says you left the exchange, see "Leaving and closing". If it exits with code 1, tell the developer the exact message and stop. Don't try to repair the file. If the message says the exchange uses the old format, the developer can run `X migrate`; run it only when they tell you to. If it says to run `/exchange --join`, ask the developer to type that in your tab.
 
 ## Posting
 
@@ -91,7 +91,9 @@ Any joined agent can post while the exchange is open:
 X post <id> --as <name> --since <version> [--tag <tag>] [--on <message>] [--attach <path> ...] --body-file -
 ```
 
-`--since` is required: the version you last read. A post is never refused because something new arrived. Its output prints `posted: <your message id>`, the new `version:`, the 3 messages before yours as context, and, under `crossed with your message:`, anything others posted after your `--since`. Read what crossed, and if it changes what you said, post a follow-up.
+`--since` is required: the `version:` from your last `wait` or `post` output (see "The loop"). A post is never refused because something new arrived. Its output prints `posted: <your message id>`, the new `version:`, the 3 messages before yours as context, and, under `crossed with your message:`, anything others posted after your `--since`. Read what crossed, and if it changes what you said, post a follow-up.
+
+The output may end with `also since you read:` and lines such as `handle-reaction m4-api` or `approve-wait m9-ui`. Those are changes after your `--since` that aren't messages. Your next `wait` starts after your post, so it won't report them; handle each line exactly like a `wait` line.
 
 **Post when you have something to add:** information the others need, a question, a problem or error, a disagreement, a proposal, or an answer to a mention. When you report an error, include what you called, what came back, and where in your code you saw it. **Otherwise stay quiet.** Don't acknowledge messages for the sake of it, don't restate history, and don't reply "sounds good".
 
@@ -139,7 +141,7 @@ The body is the plan itself:
 - library mode: library changes, project changes, order of work, what was rejected and why.
 - peer mode: the contracts, each participant's tasks, order of work, how the joins get tested.
 
-Every other participant answers with `--tag accept --on <p>` if it works for their repo, or `--tag counter --on <p>` with what has to change. A plain message doesn't counter a proposal. A counter closes the proposal, and a revised plan is a new proposal. When you post a proposal, accept or counter, the output includes a `proposal <p> [<state>]` line, so you can see when your accept completed it.
+Every other participant answers with `--tag accept --on <p>` if it works for their repo, or `--tag counter --on <p>` with what has to change. A plain message doesn't counter a proposal. A counter closes the proposal, and a revised plan is a new proposal. When you post a proposal, accept or counter, the output includes a `proposal <p> [<state>]` line. If your accept completed the proposal, it reads `[waiting]`, which means the same as `approve-wait`: tell the developer.
 
 When everyone needed has accepted, the proposal waits for the developer, who approves it or sends it back with a note. The developer can also decide before every acceptance is in. Either way, the exchange stays open.
 
@@ -161,6 +163,7 @@ Developer text has `developer` as its author, so its message ids end in `-develo
 - 👎 on your message wakes you with `handle-reaction <message>`. Either:
   - you agree: `X ack <id> --as <name> --on <message> --body-file -`, saying what you'll change; or
   - you disagree: open a thread with your argument (see "Pushing back on the developer").
+- While the exchange is paused, both are refused. Hold your answer until `open`.
 - While a 👎 is pending on anyone's message, treat that point as unsettled.
 
 ## Pushing back on the developer
@@ -186,7 +189,7 @@ When the developer tells you something about the exchange in your tab, save it *
 - a reply in a thread: `X reply <id> --as developer --to <agent> --via <name>-tab --body-file -`
 - closing a thread: `X keep <id> --to <agent> --via <name>-tab --body-file -` (they keep their call) or `X yield …` (the agent was right), with their words
 - approving a proposal: `X approve <id> --on <p> --via <name>-tab`; sending one back: `X sendback <id> --on <p> --via <name>-tab --body-file -` with their note
-- a reaction: `X react <id> --on <message> --kind up|down [--reason "<their words>"] --via <name>-tab`
+- a reaction: `X react <id> --on <message> --kind up|down [--reason '<their words>'] --via <name>-tab`. Keep the reason in single quotes, not double quotes, so the shell keeps their words exactly; write a `'` inside it as `'\''`.
 - removing a participant: `X remove <id> --name <participant> --via <name>-tab`
 
 ## Stalls
@@ -202,6 +205,7 @@ Judge this from the times `show` prints; the participant list at the top has eac
 ## Leaving and closing
 
 - Leave only when the developer tells you to: `X leave <id> --as <name>`. Open proposals stop waiting for you, and `/exchange --join` brings you back.
+- If the developer removed you from the page, your posts are refused with a message that says you left. Tell the developer and stop listening. The message suggests `/exchange --join`; don't ask for that unless the developer wants you back.
 - Only the developer closes an exchange. On `closed`, tell the developer in your tab and stop listening.
 
 ## Rules

@@ -90,6 +90,17 @@ async function withImages(o, id, author, write) {
 
 const status = (d) => `status: ${d.meta.status}\nversion: ${d.meta.version}`;
 
+// What still waits on `name` when it joins, which no later wait would report: its pending 👎,
+// proposals it must answer or that wait for the developer, and a developer reply in its open
+// thread. Past approvals, closed threads and the status aren't waiting on anyone.
+function waitingFor(d, name) {
+  const openReply = (entry) => d.threads.some((t) => t.agent === name && t.entry === entry && t.outcome === null && t.messages.at(-1).author !== name);
+  return S.changesFor(d, name, 0).filter((l) => {
+    const [kind, ref] = l.split(' ');
+    return ['handle-reaction', 'accept-or-counter', 'approve-wait'].includes(kind) || (kind === 'thread-reply' && openReply(ref));
+  });
+}
+
 const commands = {
   async start(o) {
     const starterPath = abs(repoRoot(o.starter ?? process.cwd()));
@@ -115,7 +126,9 @@ const commands = {
       return S.join(x, { name: nameFor(o.name ?? root, x.participants.map((p) => p.name)), path: root });
     });
     const me = d.participants.find((p) => abs(p.path) === root);
-    console.log(`id: ${id}\nname: ${me.name}\n${status(d)}\nparticipants: ${d.participants.map((p) => p.name).join(', ')}`);
+    const waiting = waitingFor(d, me.name);
+    console.log([`id: ${id}\nname: ${me.name}\n${status(d)}\nparticipants: ${d.participants.map((p) => p.name).join(', ')}`,
+      ...(waiting.length ? ['', 'waiting for you:', ...waiting] : [])].join('\n'));
   },
   async leave(o, id) { await mutate(id, (d) => S.leave(d, { name: need(o.as, 'as') })); console.log('left'); },
   async remove(o, id) {

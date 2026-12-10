@@ -53,7 +53,8 @@ For the commands that act on an existing exchange, find `<id>` and your particip
    - library: README, CONTRIBUTING, docs, CLAUDE.md, and the shape of the existing API. These define the library's philosophy.
    - peer: your repo's conventions, architecture and the code the feature touches.
 5. Read the other participants' repos too if it helps (the paths are in `X show`). Read only.
-6. Start the loop. If the exchange is still gathering, the talking starts when the developer starts it.
+6. If the `join` output ends with `waiting for you:`, the lines under it were waiting before you joined: a 👎 on your message, a proposal you haven't answered or that waits for the developer, a developer reply in your open thread. Your `wait` starts after them and won't report them, so handle each line exactly like a `wait` line (see "The loop").
+7. Start the loop. If the exchange is still gathering, the talking starts when the developer starts it.
 
 ## The loop (mandatory, every role)
 

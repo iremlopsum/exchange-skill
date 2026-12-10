@@ -87,6 +87,32 @@ test('remove then join from the same repo rejoins', () => {
   assert.equal(post('ui', ['--body', 'back']).code, 0);
 });
 
+test('a rejoin after a remove lists the pending 👎 under waiting for you', () => {
+  start();
+  assert.doesNotMatch(cli(['join', id, '--dir', ui]).out, /waiting for you:/);
+  assert.equal(post('ui', ['--body', 'Cursor is an int.']).code, 0);
+  assert.equal(cli(['react', id, '--on', 'm2-ui', '--kind', 'down', '--reason', 'Use a string', '--via', 'page']).code, 0);
+  assert.equal(cli(['remove', id, '--name', 'ui', '--via', 'page']).code, 0);
+  const r = cli(['join', id, '--dir', ui]);
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /\nwaiting for you:\nhandle-reaction m2-ui\n$/);
+});
+
+test('join lists an open proposal and a developer reply in its open thread, but not past approvals or the status', async () => {
+  start();
+  assert.equal(post('api', ['--tag', 'proposal', '--body', 'PLAN A']).code, 0);
+  assert.equal(post('ui', ['--tag', 'accept', '--on', 'm2-api']).code, 0);
+  assert.equal(post('web', ['--tag', 'accept', '--on', 'm2-api']).code, 0);
+  assert.equal(cli(['approve', id, '--on', 'm2-api', '--via', 'page']).code, 0);
+  assert.equal(post('api', ['--tag', 'proposal', '--body', 'PLAN B']).code, 0);
+  assert.equal(cli(['thread', id, '--as', 'ui', '--on', 'm5-developer', '--body', 'A is too big.']).code, 0);
+  assert.equal(cli(['reply', id, '--as', 'developer', '--to', 'ui', '--via', 'page', '--body', 'Why?']).code, 0);
+  await mutate(id, (d) => { d.participants[1].state = 'rejoin'; return d; });
+  const r = cli(['join', id, '--dir', ui]);
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /\nwaiting for you:\nthread-reply m5-developer\naccept-or-counter m6-api\n$/);
+});
+
 test('any command on a v4 file exits 1 and says to run exchange.mjs migrate', () => {
   const old = '2026-12-08-bff-cover-images';
   copyFileSync(new URL('./fixtures/v4-peer3.md', import.meta.url), join(process.env.EXCHANGE_DIR, `${old}.md`));

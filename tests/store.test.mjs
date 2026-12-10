@@ -106,3 +106,9 @@ test('listExchanges shows a v4 file as old with the old_format message', () => {
   assert.equal(row.status, 'old');
   assert.match(row.error, /exchange\.mjs migrate/);
 });
+
+test('listExchanges skips the <id>.v4.md backups that migrate keeps', () => {
+  seed({ id: 'm1' });
+  copyFileSync(new URL('./fixtures/v4-peer3.md', import.meta.url), join(dir, 'm1.v4.md'));
+  assert.deepEqual(listExchanges().map((r) => [r.id, r.status]), [['m1', 'open']]);
+});

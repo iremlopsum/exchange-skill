@@ -121,6 +121,26 @@ test('POST pause then continue toggles the status', async () => {
   assert.equal((await action({ action: 'continue' })).json().doc.meta.status, 'open');
 });
 
+test('POST with a body that is not a JSON object returns 400 bad_request', async () => {
+  for (const body of ['null', '[]', '"note"', '7']) {
+    const r = await action(body);
+    assert.equal(r.status, 400, body);
+    assert.equal(r.json().code, 'bad_request', body);
+  }
+});
+
+test('POST with a text or body field that is not a string returns 400 and changes nothing', async () => {
+  const v = readExchange(id).meta.version;
+  for (const payload of [{ action: 'note', text: 7 }, { action: 'note' }, { action: 'note', text: ['x'] },
+    { action: 'answer', qid: 'q1', text: {} }, { action: 'reply', agent: 'web', body: null },
+    { action: 'sendback', entry: 'm1-bff', text: 1 }, { action: 'keep', agent: 'web', text: 2 }]) {
+    const r = await action(payload);
+    assert.equal(r.status, 400, JSON.stringify(payload));
+    assert.equal(r.json().code, 'bad_request', JSON.stringify(payload));
+  }
+  assert.equal(readExchange(id).meta.version, v);
+});
+
 test('POST with Origin http://evil.example returns 403', async () => {
   const r = await action({ action: 'note', text: 'x' }, { origin: 'http://evil.example' });
   assert.equal(r.status, 403);

@@ -245,3 +245,9 @@ test('a repo can join after the start; names stay unique', () => {
   assert.throws(() => join(close(d), { name: 'late', path: '/r/late' }), { code: 'bad_state' });
   assert.equal(say(d, 'ops').messages.at(-1).id, 'm2-ops');
 });
+
+test('leave and remove are refused once the exchange is closed', () => {
+  const d = close(P());
+  assert.throws(() => leave(d, { name: 'web' }), { code: 'bad_state', message: /closed/ });
+  assert.throws(() => remove(d, { name: 'web' }), { code: 'bad_state', message: /closed/ });
+});

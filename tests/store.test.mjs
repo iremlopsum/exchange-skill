@@ -1,11 +1,11 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, symlinkSync, realpathSync, copyFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, symlinkSync, realpathSync, copyFileSync, utimesSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { parse } from '../lib/file.mjs';
-import { makeId, nameFor, readExchange, createExchange, mutate, findForRepo, filePath, listExchanges } from '../lib/store.mjs';
+import { makeId, nameFor, readExchange, createExchange, mutate, findForRepo, filePath, listExchanges, breakStaleLock } from '../lib/store.mjs';
 
 const fixture = readFileSync(new URL('./fixtures/library2.md', import.meta.url), 'utf8');
 let dir;
@@ -113,4 +113,31 @@ test('listExchanges skips the <id>.v4.md backups that migrate keeps', () => {
   seed({ id: at('m1') });
   copyFileSync(new URL('./fixtures/v4-peer3.md', import.meta.url), join(dir, `${at('m1')}.v4.md`));
   assert.deepEqual(listExchanges().map((r) => [r.id, r.status]), [[at('m1'), 'open']]);
+});
+
+// A stale lock directory that rmdir can't remove, because something was left inside it.
+function staleNonEmptyLock(lock) {
+  mkdirSync(lock);
+  writeFileSync(join(lock, 'junk'), 'x');
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(lock, old, old);
+}
+
+test('breakStaleLock is true for a removed or missing lock and false when rmdir fails', () => {
+  const lock = join(dir, 'a.lock');
+  assert.equal(breakStaleLock(lock), true);
+  mkdirSync(lock);
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(lock, old, old);
+  assert.equal(breakStaleLock(lock), true);
+  assert.ok(!existsSync(lock));
+  staleNonEmptyLock(lock);
+  assert.equal(breakStaleLock(lock), false);
+  assert.ok(existsSync(lock));
+});
+
+test('mutate gives up with locked when a stale lock cannot be removed', async () => {
+  seed();
+  staleNonEmptyLock(`${filePath(X)}.lock`);
+  await assert.rejects(mutate(X, (x) => x), (e) => e.code === 'bad_state' && /locked/.test(e.message));
 });

@@ -161,6 +161,19 @@ test('a lock older than 30 s is broken and the file migrates', () => {
   assert.equal(readExchange(ID).meta.format, 5);
 });
 
+test('a stale lock that cannot be removed gives an error row instead of a hang', () => {
+  seed(full);
+  const lock = join(dir, `${ID}.md.lock`);
+  mkdirSync(lock);
+  writeFileSync(join(lock, 'junk'), 'x');
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(lock, old, old);
+  const [row] = migrateAll(dir);
+  assert.equal(row.result, 'error');
+  assert.ok(row.message.includes(lock), row.message);
+  assert.equal(readFileSync(join(dir, `${ID}.md`), 'utf8'), full);
+});
+
 test('a failing v5 write after the backup leaves the original intact', () => {
   seed(full);
   // writeAtomic writes <file>.<pid>.tmp first; a folder in its place makes that write fail.

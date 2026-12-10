@@ -202,6 +202,8 @@ When the developer tells you something about the exchange in your tab, save it *
 - a `later` promise, which counts as kept by a later post `--on` the same message;
 - a proposal you posted that still waits for acceptances.
 
+Only mentions, promises and proposals made after you joined count, or after the developer converted the exchange to the current format. Messages converted from the old format all carry the exchange's creation time, so their times say nothing about how long anyone has waited.
+
 Judge this from the times `show` prints; the participant list at the top has each one's last message time. Name what's unanswered, and keep listening.
 
 ## Leaving and closing

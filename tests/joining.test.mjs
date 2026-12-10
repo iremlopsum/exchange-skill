@@ -5,18 +5,16 @@ import { tmpdir } from 'node:os';
 import { join as pjoin } from 'node:path';
 import http from 'node:http';
 import * as S from '../lib/state.mjs';
-import { readExchange, createExchange } from '../lib/store.mjs';
+import { readExchange, createExchange, mutate } from '../lib/store.mjs';
 import { startServer } from '../lib/server.mjs';
 import { cli, repo } from './helpers/cli.mjs';
 
 beforeEach(() => { process.env.EXCHANGE_DIR = mkdtempSync(pjoin(tmpdir(), 'exch-')); });
 const base = (mode = 'peer') => S.newDoc({ id: 'g', title: 'G', mode, starter: { name: 'bff', path: '/r/bff' }, body: 'opening' });
-const say = (d, name, tag = null, body = `${name} says`) => S.post(d, { name, body, tag });
 
-test('newDoc creates a gathering exchange with only the starter, waiting on the developer', () => {
+test('newDoc creates a gathering exchange with only the starter', () => {
   const d = base();
   assert.equal(d.meta.status, 'gathering');
-  assert.equal(d.waitingOn, 'developer');
   assert.deepEqual(d.participants.map((p) => p.name), ['bff']);
 });
 
@@ -29,42 +27,11 @@ test("join appends participants in join order with the mode's role; joining agai
   assert.equal(S.join(base(), { name: 'web', path: '/r/web' }).participants[1].role, 'peer');
 });
 
-test('posting while gathering throws bad_state', () => {
-  const d = S.join(base(), { name: 'web', path: '/r/web' });
-  assert.throws(() => say(d, 'web'), { code: 'bad_state' });
-});
-
-test('begin needs two participants, then hands the turn to the second', () => {
+test('posting while gathering throws bad_state; begin needs two participants', () => {
   assert.throws(() => S.begin(base()), { code: 'bad_state' });
-  let d = S.join(base(), { name: 'web', path: '/r/web' });
-  d = S.join(d, { name: 'images', path: '/r/images' });
-  d = S.begin(d);
-  assert.equal(d.meta.status, 'open');
-  assert.equal(d.waitingOn, 'web');
-  assert.throws(() => S.begin(d), { code: 'bad_state' });
-});
-
-test('a repo joining after begin goes to the end of the turn order and takes its turn when its place comes up', () => {
-  let d = S.begin(S.join(base(), { name: 'web', path: '/r/web' }));
-  d = S.join(d, { name: 'images', path: '/r/images' });
-  assert.equal(d.waitingOn, 'web');
-  d = say(d, 'web');
-  assert.equal(d.waitingOn, 'images');
-  d = say(d, 'images');
-  assert.equal(d.waitingOn, 'bff');
-  assert.equal(d.meta.round, 2);
-});
-
-test('a late joiner must also accept an open proposal', () => {
-  let d = S.begin(S.join(base(), { name: 'web', path: '/r/web' }));
-  d = say(d, 'web', 'proposal', 'PLAN');
-  d = S.join(d, { name: 'images', path: '/r/images' });
-  d = say(d, 'bff', 'accept');
-  assert.equal(d.meta.status, 'open');
-  d = say(d, 'web', 'pass', '');
-  assert.equal(d.waitingOn, 'images');
-  d = say(d, 'images', 'accept');
-  assert.equal(d.meta.status, 'plan');
+  const d = S.join(base(), { name: 'web', path: '/r/web' });
+  assert.throws(() => S.post(d, { name: 'web', body: 'hi' }), { code: 'bad_state' });
+  assert.equal(S.begin(d).meta.status, 'open');
 });
 
 const startCli = (starter, title = 'Cover images') => {
@@ -94,6 +61,22 @@ test('join without an id exits 2 and lists them when two exchanges are gathering
   const r = cli(['join', '--dir', repo('shelf-web')]);
   assert.equal(r.code, 2);
   assert.ok(r.err.includes(a) && r.err.includes(b));
+});
+
+test('join without an id rejoins the exchange where this repo is marked rejoin, even with another gathering', async () => {
+  const web = repo('shelf-web');
+  const id = startCli(repo('shelf-bff'), 'One');
+  assert.equal(cli(['join', id, '--dir', web]).code, 0);
+  assert.equal(cli(['begin', id]).code, 0);
+  await mutate(id, (d) => { d.participants[1].state = 'rejoin'; return d; });
+  startCli(repo('other-bff'), 'Two');
+  const r = cli(['join', '--dir', web]);
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, new RegExp(`^id: ${id}$`, 'm'));
+  assert.match(r.out, /^name: shelf-web$/m);
+  const d = readExchange(id);
+  assert.equal(d.participants.length, 2);
+  assert.equal(d.participants[1].state, 'joined');
 });
 
 test('join picks shelf-web-2 when shelf-web is taken', () => {

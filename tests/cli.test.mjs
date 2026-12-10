@@ -1,99 +1,239 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, existsSync } from 'node:fs';
+import { mkdtempSync, existsSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { mutate, readExchange } from '../lib/store.mjs';
 import { cli, cliAsync, repo, version } from './helpers/cli.mjs';
 
-let bff, web, images, id;
+let api, ui, web, id;
 beforeEach(() => {
   process.env.EXCHANGE_DIR = mkdtempSync(join(tmpdir(), 'exch-'));
-  bff = repo('shelf-bff'); web = repo('shelf-web'); images = repo('shelf-images');
+  api = repo('notes-api'); ui = repo('notes-ui'); web = repo('notes-web');
 });
 
-function start() {
-  const r = cli(['start', '--title', 'Cover images', '--mode', 'peer', '--starter', bff, '--name', 'bff', '--rounds', 'unlimited', '--body', 'Opening.']);
+// api starts, ui and web join; begin opens it so everyone can post.
+function start({ begin = true } = {}) {
+  const r = cli(['start', '--title', 'Notes', '--mode', 'peer', '--starter', api, '--name', 'api', '--body', 'Opening.']);
   assert.equal(r.code, 0, r.err);
   id = /^id: (.+)$/m.exec(r.out)[1];
-  for (const [dir, n] of [[web, 'web'], [images, 'images']]) assert.equal(cli(['join', id, '--dir', dir, '--name', n]).code, 0);
+  for (const [dir, n] of [[ui, 'ui'], [web, 'web']]) assert.equal(cli(['join', id, '--dir', dir, '--name', n]).code, 0);
+  if (begin) assert.equal(cli(['begin', id]).code, 0);
   return r;
 }
-const joinAll = () => assert.equal(cli(['begin', id]).code, 0);
-const post = (as, extra = []) => cli(['post', id, '--as', as, '--version', String(version(id)), ...extra]);
+const post = (as, extra = [], since = version(id)) => cli(['post', id, '--as', as, '--since', String(since), ...extra]);
+const WAIT = ['--poll', '50', '--debounce', '50'];
 
 test('start prints the id, file, url and the join line, and creates the file', () => {
-  const r = start();
+  const r = start({ begin: false });
   const file = /^file: (.+)$/m.exec(r.out)[1];
   assert.ok(existsSync(file));
   assert.match(r.out, /^url: http:\/\/127\.0\.0\.1:\d+\/x\//m);
   assert.match(r.out, new RegExp(`^join: /exchange --join ${id}$`, 'm'));
 });
 
-test('find from a subfolder of a participant repo prints "<id> <name>"', () => {
+test('find from a subfolder of a participant repo prints "<id> <name>", and marks a rejoin', async () => {
   start();
-  const r = cli(['find', '--dir', join(web, 'src')]);
-  assert.equal(r.out.trim(), `${id} web`);
+  assert.equal(cli(['find', '--dir', join(ui, 'src')]).out.trim(), `${id} ui`);
   assert.equal(cli(['find', '--dir', tmpdir()]).out.trim(), 'none');
+  await mutate(id, (d) => { d.participants[1].state = 'rejoin'; return d; });
+  assert.equal(cli(['find', '--dir', ui]).out.trim(), `${id} ui (rejoin)`);
 });
 
-test('post with the wrong --as exits 2 with "not your turn"', () => {
-  start(); joinAll();
-  const r = post('images', ['--body', 'hi']);
+test('two posts with the same --since both succeed; the second prints the first under crossed with your message', () => {
+  start();
+  const since = version(id);
+  const a = post('ui', ['--body', 'Use REST.'], since);
+  assert.equal(a.code, 0, a.err);
+  assert.match(a.out, /^posted: m2-ui$/m);
+  assert.match(a.out, /crossed with your message:\n\n\(nothing\)/);
+  const b = post('web', ['--body', 'Use GraphQL.'], since);
+  assert.equal(b.code, 0, b.err);
+  assert.match(b.out, /^posted: m3-web$/m);
+  assert.match(b.out, new RegExp(`^version: ${since + 2}$`, 'm'));
+  const [context, crossed] = b.out.split('crossed with your message:');
+  assert.match(context, /context \(already seen\):\n\n### m1-api/);
+  assert.doesNotMatch(context, /m2-ui/);
+  assert.match(crossed, /### m2-ui · .*\n\nUse REST\./);
+});
+
+test('post --on m2-api without --tag writes a re tag', () => {
+  start();
+  assert.equal(post('api', ['--body', 'Second.']).code, 0);
+  const r = post('ui', ['--on', 'm2-api', '--body', 'About that.']);
+  assert.equal(r.code, 0, r.err);
+  const m = readExchange(id).messages.at(-1);
+  assert.deepEqual([m.id, m.tag, m.ref], ['m3-ui', 're', 'm2-api']);
+});
+
+test('rounds is no longer a command', () => {
+  start();
+  const r = cli(['rounds', id, '--max', '3']);
   assert.equal(r.code, 2);
-  assert.match(r.err, /not your turn/i);
+  assert.match(r.err, /usage: .*post\|.*wait/);
+  assert.doesNotMatch(r.err, /rounds/);
 });
 
-test('post with a stale --version exits 2 with "re-read"', () => {
-  start(); joinAll();
-  const r = cli(['post', id, '--as', 'web', '--version', '0', '--body', 'hi']);
-  assert.equal(r.code, 2);
-  assert.match(r.err, /re-read/i);
+test('remove then join from the same repo rejoins', () => {
+  start();
+  assert.equal(cli(['remove', id, '--name', 'ui', '--via', 'page']).code, 0);
+  assert.equal(readExchange(id).participants[1].state, 'left');
+  assert.equal(post('ui', ['--body', 'still here']).code, 2);
+  const r = cli(['join', id, '--dir', ui]);
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /^name: ui$/m);
+  assert.equal(readExchange(id).participants[1].state, 'joined');
+  assert.equal(readExchange(id).participants.length, 3);
+  assert.equal(post('ui', ['--body', 'back']).code, 0);
 });
 
-test('wait exits with "turn reply" once the previous participant posts', async () => {
-  start(); joinAll();
-  const waiting = cliAsync(['wait', id, '--as', 'images', '--timeout', '20', '--poll', '100']);
-  await new Promise((r) => setTimeout(r, 300));
-  assert.equal(post('web', ['--body', 'COGs directly.']).code, 0);
+test('any command on a v4 file exits 1 and says to run exchange.mjs migrate', () => {
+  const old = '2026-12-08-bff-cover-images';
+  copyFileSync(new URL('./fixtures/v4-peer3.md', import.meta.url), join(process.env.EXCHANGE_DIR, `${old}.md`));
+  for (const args of [['show', old], ['post', old, '--as', 'web', '--since', '1', '--body', 'hi'], ['wait', old, '--as', 'web', '--since', '1'],
+    ['note', old, '--via', 'page', '--text', 'hi'], ['join', old, '--dir', ui]]) {
+    const r = cli(args);
+    assert.equal(r.code, 1, args[0]);
+    assert.match(r.err, /old_format: .*exchange\.mjs migrate/, args[0]);
+  }
+  assert.match(cli(['list']).out, new RegExp(`^${old}  old  .*exchange\\.mjs migrate`, 'm'));
+});
+
+test('an agent marked rejoin that posts the v4 way is told to rejoin, with exit 1', async () => {
+  start();
+  await mutate(id, (d) => { d.participants[1].state = 'rejoin'; return d; });
+  const r = cli(['post', id, '--as', 'ui', '--version', String(version(id)), '--body', 'v4 reply']);
+  assert.equal(r.code, 1);
+  assert.match(r.err, /^rejoin: .*\/exchange --join/m);
+});
+
+test('post while gathering, and post or wait without --since, exit 2', () => {
+  start({ begin: false });
+  assert.equal(post('ui', ['--body', 'hi']).code, 2);
+  assert.equal(cli(['begin', id]).code, 0);
+  const p = cli(['post', id, '--as', 'ui', '--body', 'hi']);
+  assert.equal(p.code, 2);
+  assert.match(p.err, /--since/);
+  assert.equal(readExchange(id).messages.length, 1);
+  const w = cli(['wait', id, '--as', 'ui']);
+  assert.equal(w.code, 2);
+  assert.match(w.err, /--since/);
+});
+
+test('wait wakes with "new 1" when someone else posts, and prints the version', async () => {
+  start();
+  const since = version(id);
+  const waiting = cliAsync(['wait', id, '--as', 'web', '--since', String(since), '--timeout', '20000', ...WAIT]);
+  await new Promise((r) => setTimeout(r, 200));
+  assert.equal(post('ui', ['--body', 'REST.']).code, 0);
   const r = await waiting;
   assert.equal(r.code, 0, r.err);
-  assert.match(r.out, /^turn reply$/m);
+  assert.equal(r.out, `new 1\nversion: ${since + 1}\n`);
 });
 
-test('wait --timeout 1 exits with timeout', async () => {
-  start(); joinAll();
-  const r = await cliAsync(['wait', id, '--as', 'images', '--timeout', '1', '--poll', '100']);
+test('wait --timeout 300 exits with timeout', async () => {
+  start();
+  const r = await cliAsync(['wait', id, '--as', 'web', '--since', String(version(id)), '--timeout', '300', ...WAIT]);
+  assert.equal(r.code, 0, r.err);
   assert.match(r.out, /^timeout$/m);
 });
 
-test('wait prints "handle-reaction b1-r1-web" after a react down on web\'s entry', async () => {
-  start(); joinAll();
-  post('web', ['--body', 'a']);
-  assert.equal(cli(['react', id, '--entry', 'b1-r1-web', '--kind', 'down', '--via', 'page']).code, 0);
-  const r = await cliAsync(['wait', id, '--as', 'web', '--timeout', '5', '--poll', '100']);
-  assert.match(r.out, /^turn handle-reaction b1-r1-web$/m);
+test('a 👎 wakes the author with handle-reaction, and ack --on answers it', async () => {
+  start();
+  post('ui', ['--body', 'a']);
+  const since = version(id);
+  assert.equal(cli(['react', id, '--on', 'm2-ui', '--kind', 'down', '--reason', 'no', '--via', 'page']).code, 0);
+  const r = await cliAsync(['wait', id, '--as', 'ui', '--since', String(since), '--timeout', '5000', ...WAIT]);
+  assert.match(r.out, /^handle-reaction m2-ui$/m);
+  const a = cli(['ack', id, '--as', 'ui', '--on', 'm2-ui', '--body', 'Will change it.']);
+  assert.equal(a.code, 0, a.err);
+  assert.equal(readExchange(id).reactions[0].state, 'handled');
 });
 
-test('wait prints "accept-or-counter b1-r2-bff" when a proposal from bff is open', async () => {
-  start(); joinAll();
-  post('web', ['--body', 'a']); post('images', ['--body', 'b']);
-  assert.equal(post('bff', ['--tag', 'proposal', '--body', 'PLAN']).code, 0);
-  const r = await cliAsync(['wait', id, '--as', 'web', '--timeout', '5', '--poll', '100']);
-  assert.match(r.out, /^turn accept-or-counter b1-r2-bff$/m);
+test('a proposal wakes the others with accept-or-counter; accepts complete it and the developer approves', async () => {
+  start();
+  const since = version(id);
+  assert.equal(post('api', ['--tag', 'proposal', '--body', 'PLAN']).code, 0);
+  const r = await cliAsync(['wait', id, '--as', 'ui', '--since', String(since), '--timeout', '5000', ...WAIT]);
+  assert.match(r.out, /^accept-or-counter m2-api$/m);
+  assert.equal(post('ui', ['--tag', 'accept', '--on', 'm2-api']).code, 0);
+  assert.equal(post('web', ['--tag', 'accept', '--on', 'm2-api']).code, 0);
+  assert.equal(readExchange(id).proposals[0].state, 'waiting');
+  const ap = cli(['approve', id, '--on', 'm2-api', '--via', 'page']);
+  assert.equal(ap.code, 0, ap.err);
+  const d = readExchange(id);
+  assert.equal(d.proposals[0].state, 'approved');
+  assert.equal(d.meta.status, 'open');
 });
 
-test('a pass needs no body, and developer commands work without a version', () => {
-  start(); joinAll();
-  assert.equal(post('web', ['--tag', 'pass']).code, 0);
+test('sendback stores the developer text word for word with its source', () => {
+  start();
+  post('api', ['--tag', 'proposal', '--body', 'PLAN']);
+  const text = 'Not `yet` -- "wait"\nfor the adapter';
+  const r = cli(['sendback', id, '--on', 'm2-api', '--via', 'api-tab', '--body-file', '-'], { input: text });
+  assert.equal(r.code, 0, r.err);
+  const m = readExchange(id).messages.at(-1);
+  assert.deepEqual([m.tag, m.ref, m.via, m.body], ['send-back', 'm2-api', 'api-tab', text]);
+});
+
+test('thread, reply from both sides, and yield close it', () => {
+  start();
+  post('ui', ['--body', 'a']);
+  assert.equal(cli(['react', id, '--entry', 'm2-ui', '--kind', 'down', '--via', 'page']).code, 0);
+  assert.equal(cli(['thread', id, '--as', 'ui', '--on', 'm2-ui', '--body', 'I disagree.']).code, 0);
+  assert.equal(cli(['reply', id, '--as', 'developer', '--to', 'ui', '--via', 'page', '--body', 'Why?']).code, 0);
+  assert.equal(cli(['reply', id, '--as', 'ui', '--body', 'Because.']).code, 0);
+  assert.equal(cli(['reply', id, '--as', 'developer', '--via', 'page', '--body', 'Who?']).code, 2);
+  const y = cli(['yield', id, '--to', 'ui', '--via', 'page', '--body-file', '-'], { input: 'Fair.' });
+  assert.equal(y.code, 0, y.err);
+  const d = readExchange(id);
+  assert.equal(d.threads[0].messages.length, 3);
+  assert.match(d.threads[0].outcome, /^The agent was right\./);
+  assert.equal(d.messages.at(-1).body, 'The agent was right.\n\nFair.');
+});
+
+test('developer commands work without a version; close twice is refused; an empty note is bad_body', () => {
+  start();
   assert.equal(cli(['note', id, '--text', 'Keep failed jobs 7 days.', '--via', 'web-tab']).code, 0);
+  const empty = cli(['note', id, '--text', '', '--via', 'page']);
+  assert.equal(empty.code, 2);
+  assert.match(empty.err, /^bad_body/m);
   assert.equal(cli(['pause', id]).code, 0);
+  assert.equal(cli(['ask', id, '--from', 'ui', '--text', 'Quota?']).code, 0);
+  assert.equal(cli(['answer', id, '--qid', 'q1', '--via', 'page', '--text', 'No.']).code, 0);
   assert.equal(cli(['continue', id]).code, 0);
-  assert.match(cli(['show', id]).out, /waiting on: images/);
+  assert.equal(cli(['close', id]).code, 0);
+  assert.equal(cli(['close', id]).code, 2);
+  assert.match(cli(['show', id]).out, /status: closed/);
+});
+
+test('leave takes the agent out; its later posts are refused', () => {
+  start();
+  assert.equal(cli(['leave', id, '--as', 'web']).code, 0);
+  assert.equal(readExchange(id).participants[2].state, 'left');
+  assert.equal(post('web', ['--body', 'hi']).code, 2);
+});
+
+test('show --after prints the context and the new messages', () => {
+  start();
+  for (const [as, b] of [['ui', 'one'], ['web', 'two'], ['api', 'three'], ['ui', 'four']]) post(as, ['--body', b]);
+  const r = cli(['show', id, '--after', 'm4-api']);
+  assert.equal(r.code, 0, r.err);
+  assert.match(r.out, /context \(already seen\):\n\n### m2-ui[\s\S]*### m4-api[\s\S]*new:\n\n### m5-ui/);
+  assert.match(r.out, /^last message: m5-ui$/m);
 });
 
 test('a --body or --text value that starts with "-" is accepted', () => {
-  start(); joinAll();
-  const r = post('web', ['--body', '- one\n- two']);
+  start();
+  const r = post('ui', ['--body', '- one\n- two']);
   assert.equal(r.code, 0, r.err);
   assert.equal(cli(['note', id, '--text', '-- dashes first', '--via', 'page']).code, 0);
+});
+
+test('an extra positional argument is refused', () => {
+  start();
+  const r = cli(['pause', id, 'extra']);
+  assert.equal(r.code, 2);
+  assert.match(r.err, /extra/);
+  assert.equal(readExchange(id).meta.status, 'open');
 });

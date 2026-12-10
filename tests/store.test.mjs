@@ -1,6 +1,6 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, symlinkSync, realpathSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, mkdirSync, symlinkSync, realpathSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
@@ -11,10 +11,12 @@ const fixture = readFileSync(new URL('./fixtures/library2.md', import.meta.url),
 let dir;
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'exch-')); process.env.EXCHANGE_DIR = dir; });
 
-function seed({ id = 'x1', libraryPath = '/tmp/exchange-fixture/kit', status = 'open' } = {}) {
+// The fixture's second participant (kit) is marked rejoin.
+function seed({ id = 'x1', libraryPath = '/tmp/exchange-fixture/kit', status = 'open', state = 'joined' } = {}) {
   const d = parse(fixture);
   d.meta.id = id; d.meta.status = status;
   d.participants[1].path = libraryPath;
+  d.participants[1].state = state;
   createExchange(d);
   return d;
 }
@@ -31,8 +33,8 @@ test('nameFor gives shelf-web, and shelf-web-2 when taken', () => {
 test('mutate bumps version by 1', async () => {
   seed();
   const d = await mutate('x1', (x) => x);
-  assert.equal(d.meta.version, 1);
-  assert.equal(readExchange('x1').meta.version, 1);
+  assert.equal(d.meta.version, 13);
+  assert.equal(readExchange('x1').meta.version, 13);
 });
 
 test('mutate with a stale expectVersion throws stale and leaves the file unchanged', async () => {
@@ -49,7 +51,7 @@ test('two concurrent mutate calls from separate processes both apply, version +2
     .on('exit', (c) => (c === 0 ? res() : rej(new Error(`exit ${c}`)))));
   await Promise.all([run('A'), run('B')]);
   const d = readExchange('x1');
-  assert.equal(d.meta.version, 2);
+  assert.equal(d.meta.version, 14);
   assert.match(d.howItWorks, /A/);
   assert.match(d.howItWorks, /B/);
 });
@@ -65,29 +67,42 @@ test('findForRepo matches the second participant from a subfolder and through a 
     const found = findForRepo(d);
     assert.equal(found.length, 1, d);
     assert.equal(found[0].name, 'kit');
+    assert.equal(found[0].state, 'joined');
     assert.equal(found[0].doc.meta.id, 'x1');
   }
   assert.ok(realpathSync(link));
 });
 
-test('findForRepo ignores closed and agreed exchanges', () => {
+test('findForRepo ignores closed exchanges and repos that left, and includes a rejoin', () => {
   const repo = mkdtempSync(join(tmpdir(), 'repo-'));
   seed({ id: 'a', libraryPath: repo, status: 'closed' });
-  seed({ id: 'b', libraryPath: repo, status: 'agreed' });
+  seed({ id: 'b', libraryPath: repo, state: 'left' });
   assert.deepEqual(findForRepo(repo), []);
+  seed({ id: 'c', libraryPath: repo, state: 'rejoin' });
+  assert.deepEqual(findForRepo(repo).map((f) => [f.doc.meta.id, f.name, f.state]), [['c', 'kit', 'rejoin']]);
 });
 
 test('mutate on a broken file throws bad_file and does not overwrite it', async () => {
   seed();
-  const broken = readFileSync(filePath('x1'), 'utf8').replace(/Waiting on: kit\n$/, '');
+  const broken = readFileSync(filePath('x1'), 'utf8').replace(/Status: open\n$/, '');
   writeFileSync(filePath('x1'), broken);
   await assert.rejects(mutate('x1', (x) => x), { code: 'bad_file' });
   assert.equal(readFileSync(filePath('x1'), 'utf8'), broken);
 });
 
-test('readExchange of a missing id throws not_found; listExchanges lists open first', () => {
+test('readExchange of a missing id throws not_found; listExchanges lists open first, closed last', () => {
   assert.throws(() => readExchange('nope'), { code: 'not_found' });
   seed({ id: 'c', status: 'closed' });
   seed({ id: 'o' });
-  assert.deepEqual(listExchanges().map((x) => x.id), ['o', 'c']);
+  const rows = listExchanges();
+  assert.deepEqual(rows.map((x) => x.id), ['o', 'c']);
+  assert.ok(!('waitingOn' in rows[0]));
+});
+
+test('listExchanges shows a v4 file as old with the old_format message', () => {
+  copyFileSync(new URL('./fixtures/v4-peer3.md', import.meta.url), join(dir, 'v4.md'));
+  const [row] = listExchanges();
+  assert.equal(row.id, 'v4');
+  assert.equal(row.status, 'old');
+  assert.match(row.error, /exchange\.mjs migrate/);
 });

@@ -1,12 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { spawn } from 'node:child_process';
 import { mkdtempSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, isAbsolute } from 'node:path';
 import { startServer } from '../lib/server.mjs';
 import { attachmentsDir } from '../lib/store.mjs';
-import { cli, cliAsync, repo } from './helpers/cli.mjs';
+import { cli, repo, BIN, env } from './helpers/cli.mjs';
 
 const PIXEL = new URL('./fixtures/pixel.png', import.meta.url).pathname;
 const PLAN = '- api: GET /notes returns [] for an empty list\n- ui: list view against GET /notes';
@@ -19,9 +20,19 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let id;
 const agent = (name, since, last) => ({ name, since, last });
 
+// Waits still running when the test ends, killed so a failure can't leave them behind.
+const running = new Set();
+
 // Starts `wait` in the background, like an agent does right after acting.
 function listen(a) {
-  return cliAsync(['wait', id, '--as', a.name, '--since', String(a.since), ...WAIT]).then((r) => {
+  return new Promise((resolve) => {
+    const p = spawn(process.execPath, [BIN, 'wait', id, '--as', a.name, '--since', String(a.since), ...WAIT], { env: env() });
+    running.add(p);
+    let out = '', err = '';
+    p.stdout.on('data', (d) => (out += d));
+    p.stderr.on('data', (d) => (err += d));
+    p.on('exit', (code) => { running.delete(p); resolve({ code, out, err }); });
+  }).then((r) => {
     assert.equal(r.code, 0, `${a.name} wait: ${r.err}`);
     const lines = r.out.trim().split('\n');
     a.since = Number(/^version: (\d+)$/.exec(lines.pop())[1]);
@@ -29,10 +40,10 @@ function listen(a) {
   });
 }
 
+// Reading doesn't move `since`: SKILL.md takes it only from wait and post output.
 function read(a) {
   const r = cli(a.last ? ['show', id, '--after', a.last] : ['show', id]);
   assert.equal(r.code, 0, r.err);
-  a.since = Number(/^version: (\d+)$/m.exec(r.out)[1]);
   a.last = /^last message: (.+)$/m.exec(r.out)[1];
   return r.out;
 }
@@ -130,6 +141,7 @@ test('two scripted peers talk freely, one proposes, the other accepts, the devel
     const late = cli(['post', id, '--as', 'ui', '--since', String(ui.since), '--body', 'One more thing.']);
     assert.equal(late.code, 2);
   } finally {
+    for (const p of running) p.kill();
     server.close();
   }
 });

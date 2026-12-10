@@ -86,6 +86,20 @@ test('POST react down returns a doc with a pending 👎 from the page', async ()
   assert.deepEqual(r.json().doc.reactions.map((x) => [x.entry, x.kind, x.state, x.reason]), [['m1-bff', 'down', 'pending', 'no']]);
 });
 
+// The page's second click on 👎 sends unreact; a handled 👎 must stay.
+test('POST unreact removes a pending 👎 and refuses a handled one', async () => {
+  await action({ action: 'react', entry: 'm1-bff', kind: 'down' });
+  const r = await action({ action: 'unreact', entry: 'm1-bff' });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json().doc.reactions, []);
+  await mutate(id, (d) => S.post(d, { name: 'web', body: 'Mine.' }));
+  await action({ action: 'react', entry: 'm2-web', kind: 'down' });
+  await mutate(id, (d) => S.ack(d, { name: 'web', entry: 'm2-web', body: 'Will fix.' }));
+  const h = await action({ action: 'unreact', entry: 'm2-web' });
+  assert.equal(h.status, 409);
+  assert.match(h.json().message, /already handled/);
+});
+
 test('POST rounds is an unknown action', async () => {
   const r = await action({ action: 'rounds', max: 'unlimited' });
   assert.equal(r.status, 400);

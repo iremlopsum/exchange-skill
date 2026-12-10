@@ -314,7 +314,12 @@ document.addEventListener('click', async (ev) => {
     await (r?.kind === 'up' ? act('unreact', { entry: d.up }) : act('react', { entry: d.up, kind: 'up' }));
   } else if (d.down) {
     const r = doc.reactions.find((x) => x.entry === d.down);
-    if (r?.kind === 'down') return;
+    if (r?.kind === 'down') {
+      // A handled 👎 was already answered by the agent, so the server refuses to remove it.
+      if (r.state === 'pending') await act('unreact', { entry: d.down });
+      else showError('This 👎 was already handled, so it stays. Press 👍 to replace it.');
+      return;
+    }
     whyOpen = whyOpen === d.down ? null : d.down;
     draw();
     document.querySelector(`[data-why="${d.down}"]`)?.focus();

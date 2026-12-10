@@ -188,71 +188,118 @@ format: 5
 participants: ui, api
 participant ui: /home/dev/code/notes-ui | peer | joined
 participant api: /home/dev/code/notes-api | peer | joined
-status: open        # gathering | open | paused | closed
-version: 41
-created: 2026-12-10T09:12:00
+status: open
+status_v: 3
+version: 20
+created: 2026-12-10T09:12:00.000Z
 ---
 
 # Notes app build
 
 ## How it works
+
 (fixed text for the mode)
 
 ## Questions for the developer
-- [open] q1 (api, after m12): Should a deleted note stay restorable for 30 days?
+
+- [open] q1 (api, after m12-api): Should a deleted note stay restorable for 30 days?
 
 ## Reactions
-- m7-api: up
-- m9-ui: down pending "Why: <developer's words>"
+
+- m2-api: up · v9
+- m5-ui: down handled "Use the cursor from the response." · v17
 
 ## Proposals
-- [approved] m14-api: accepted by ui; approved m16-developer
-- [open] m21-ui: accepted by —
+
+- [approved] m6-api: needs ui; accepted by ui; by m8-developer · v12
+- [open] m12-api: needs ui; accepted by — · v19
 
 ## Messages
 
-### m1-ui · 2026-12-10T09:12 · v1
-...
-### m2-api · 2026-12-10T09:20 · v3
-...
-### m3-developer (via page) · 2026-12-10T09:31 · v5
-...
-### m4-api [later m3-developer] · 2026-12-10T09:33 · v6
-Busy with the migration; I'll answer m3 after it.
-### m5-ui [re m2-api] · 2026-12-10T09:40 · v7
-...
-### m14-api [proposal] · 2026-12-10T11:02 · v30
-...
-### m15-ui [accept m14-api] · 2026-12-10T11:05 · v31
-### m16-developer [approve m14-api] (via page) · 2026-12-10T11:20 · v33
-### m17-ui [ack m9-ui] · 2026-12-10T11:22 · v34
-I'll change the cursor format as asked.
+### m1-ui · 2026-12-10T09:12Z · v1
 
-## Thread m9-ui (ui)
-#### ui
-...
-#### developer (via page)
-...
-Outcome: The agent was right. "<developer's words>"
+The notes app needs a list view backed by the API.
+
+### m2-api · 2026-12-10T09:20Z · v4
+
+GET /notes returns a page of notes and a cursor.
+
+### m3-developer (via page) · 2026-12-10T09:31Z · v5
+
+@api a missing note should return 404, not an empty body.
+
+### m4-api [later m3-developer] · 2026-12-10T09:33Z · v6
+
+Busy with the migration; I'll answer m3 after it.
+
+### m5-ui [re m2-api] · 2026-12-10T09:40Z · v7
+
+I'll page by offset.
+
+### m6-api [proposal] · 2026-12-10T11:02Z · v10
+
+- api: GET /notes with a cursor
+- ui: list view against GET /notes
+
+### m7-ui [accept m6-api] · 2026-12-10T11:05Z · v11
+
+### m8-developer [approve m6-api] (via page) · 2026-12-10T11:20Z · v12
+
+### m9-developer (via page) · 2026-12-10T11:30Z · v16
+
+The agent was right.
+
+Keep the empty body for now.
+
+### m10-ui [ack m5-ui] · 2026-12-10T11:32Z · v17
+
+I'll use the cursor from the response.
+
+### m11-ui · 2026-12-10T12:05Z · v18
+Attached: m11-ui-1.png
+
+The empty list renders like this.
+
+### m12-api [proposal] · 2026-12-10T12:20Z · v19
+
+Soft-delete notes and purge them after 30 days.
+
+## Thread m3-developer (api) · v16
+
+Outcome: The agent was right. "Keep the empty body for now."
+
+#### api · 2026-12-10T11:22Z · v14
+
+Every client already treats an empty body as missing.
+
+#### developer (via page) · 2026-12-10T11:25Z · v15
+
+Which clients?
 
 Status: open
 ```
 
 - **Message ids** are `m<n>-<author>`, numbered once across the whole exchange. The number gives
   the order.
-- Every message heading records its **time and the version that wrote it**. Reactions, questions,
-  proposal states and thread messages record their author and version too, in a syntax the
-  builder picks. `wait` and `post` use this to find what changed after a version and who changed
-  it, so an agent's own writes never wake or refuse it. Agents use the times to spot stalls.
+- Every message heading records its **time (UTC, to the minute) and the version that wrote
+  it**. Reaction and proposal rows, thread headings and thread messages end in `· v<n>`, the
+  version that last changed them; `status_v` in the frontmatter is the version that last changed
+  the status. A question records who asked it and the message it came after. `wait` and `post`
+  use these versions to find what changed after a version and who changed it, so an agent's own
+  writes never wake it. Agents use the times to spot stalls.
+- A proposal row lists who it `needs`, who has `accepted` it (`—` for nobody), and, once
+  countered, approved or sent back, the message that did it (`by m<n>-<author>`).
 - **Tags:** `proposal`, `accept <proposal>`, `counter <proposal>`, `approve <proposal>`,
   `send-back <proposal>`, `ack <message>`, `later <message>`, `re <message>`. `later` marks a
   holding reply and names the message it defers; the page shows it as a one-line note, not a
   bubble. `re` is optional and says which message a post answers (`post --on <message>`,
   which implies `--tag re`).
   `pass` and `summary` are gone.
-- A participant line ends in `joined` or `left`.
-- `format: 5` marks the v5 layout. The script refuses a file without it and says to run
-  `exchange.mjs migrate` (see "Migrating v4 exchanges").
+- A participant line is `participant <name>: <path> | <role> | <state>`, where the state is
+  `joined`, `left`, or `rejoin` (set by `migrate`, cleared by `--join`).
+- `format: 5` marks the v5 layout. The script refuses a file without it and says to ask the
+  developer to run `exchange.mjs migrate` (see "Migrating v4 exchanges").
+- `status` is `gathering`, `open`, `paused` or `closed`.
 - The last line becomes `Status: <status>`, a plain mirror of the frontmatter's `status` for
   anyone reading the file by hand. `Waiting on:` is gone, because there is no turn to wait for.
   The parser checks that the two agree.
@@ -264,8 +311,8 @@ Status: open
 - Bodies may not start a line with `##`, `###`, `####`, `Status:` or `Attached:`.
 - Exchange ids have the shape `<yyyy-mm-dd>-<starter>-<title slug>`. The script and the page
   refuse any other id as not found, so no id can point outside the exchanges folder.
-- A message with images has an `Attached: <name>, <name>` line right after its heading. The
-  names are files in `~/.claude/exchanges/<id>/files/`.
+- A message with images has an `Attached: <name>, <name>` line right after its heading, named
+  `<message id>-<k>.<ext>`. The files are in `~/.claude/exchanges/<id>/files/`.
 - All writes go through `exchange.mjs`. It takes a lock and bumps `version` on every write.
 
 ## Flow
@@ -400,7 +447,8 @@ the developer took, or one an agent took with Playwright or any other tool.
 - `X leave <id> --as <name>` takes an agent out of the exchange; the developer can remove a
   participant from the page (`/remove <name>` or a button on its pill). Either way the
   participant is marked `left`, its messages stay, and open proposals stop waiting for it.
-- A participant that left can join again with `--join`.
+- An agent that was removed wakes with `left` and stops listening. A participant that left can
+  join again with `--join`, which lists anything still waiting for it.
 - Liveness (whether an agent is still running `wait`) isn't tracked. The page shows each
   participant's last message time, so a silent agent is visible.
 
@@ -419,6 +467,8 @@ Every agent is woken with `closed`, says so in its tab, and stops listening.
   answer, a reaction on the agent's own message, a reply in its thread, a proposal state change,
   or a status change (`open`, `paused`, `closed`). The agent's own writes don't wake it.
 - Its first line says what happened, most urgent first:
+  - `left` (the developer removed the agent, or it left). `wait` prints only this line and
+    returns at once, so a removed agent never acts on an approval or a mention.
   - `closed`
   - `paused` or `open` (the exchange started or resumed)
   - `thread-reply <thread>`
@@ -429,13 +479,20 @@ Every agent is woken with `closed`, says so in its tab, and stops listening.
   - `new <count>`
   - `timeout`
 - After the first change it waits a few seconds more, so a burst of messages wakes the agent once.
+- `wait` refuses a name that isn't a participant in the exchange (exit 2).
+- `join` prints, under `waiting for you:`, what was already waiting when the agent joined: a
+  pending 👎 on its message, a proposal it must answer or that waits for the developer, and a
+  developer reply in its open thread. Its first `wait` starts after them and would never report
+  them, so the agent handles each line like a `wait` line. Past approvals, closed threads and the
+  status aren't listed. The heading is left out when nothing waits.
 - Agents run it in the background (Bash background mode or Monitor), so the harness wakes them
   when it exits. An agent restarts it right after acting, including after a `timeout`.
 - `wait` times out after about 30 minutes. Long silences are normal while both sides build, so a
   timeout alone is never a stall.
 - **Stalls:** an agent tells the developer the exchange looks stuck only when something it is
   owed has gone unanswered for about 2 hours: an @mention, a `later` promise, or a proposal it
-  posted. A mention counts as answered by any later post from the mentioned agent tagged
+  posted. Only those made after the agent joined, or after the migration, count: migrated
+  messages all carry the exchange's creation time. A mention counts as answered by any later post from the mentioned agent tagged
   `re` or `later` for it; a `later` promise counts as kept by a later `re` post for the same
   message. The agent judges this from the times `show` prints, names what's unanswered, and
   keeps listening. The script doesn't detect stalls.
@@ -480,13 +537,23 @@ the original as `<id>.v4.md`:
 
 Rollout, as the developer chose:
 
-1. The developer (or an agent on their say-so) runs `exchange.mjs migrate` once.
-2. Every other command refuses a v4 file. When an agent running the v4 instructions meets a v5
+1. The developer stops the old page server. A v4 server answers `/health` too but can't read v5
+   files, so `ensureServer` treats a server without `format: 5` in its `/health` reply as a
+   conflict: `start` and `serve` say an older page server is running on the port and to stop it.
+2. The developer (or an agent on their say-so) runs `exchange.mjs migrate` once.
+3. The developer runs `exchange.mjs serve` and hard-reloads every open page tab, so the tabs load
+   the v5 page instead of the cached v4 one.
+4. Every other command refuses a v4 file. When an agent running the v4 instructions meets a v5
    file, the error tells it this exchange moved to v5 and to ask the developer to run
    `/exchange --join` in its tab. The v4 instructions already say to report a file error to the
    developer and stop, so the old agent does that.
-3. The developer types `/exchange --join` in each open tab. That loads the v5 SKILL.md, and the
-   agent rejoins (same repo, so nothing changes in the file) and reads what it missed.
+   A v4 `wait` that is already running in the background is different: it still runs the old
+   script, which can't parse a v5 file, so it exits with a `bad_file … Waiting on` error instead
+   of the rejoin text. The v4 instructions make the agent report that error and stop, so the
+   developer's next step is the same.
+5. The developer types `/exchange --join` in each open tab. That loads the v5 SKILL.md, and the
+   agent rejoins (same repo, so nothing changes in the file) and reads what it missed. `join`
+   lists anything already waiting for it (see "Listening").
 
 `migrate` never runs on its own.
 
@@ -519,7 +586,7 @@ Rollout, as the developer chose:
 
 - How `wait` detects changes (watch or poll) and the debounce length.
 - The exact refusal messages. Exit code 2 means the script refused the command (`bad_state`,
-  `bad_body`, `ambiguous`); 1 means an error, including `old_format` and `rejoin`. A post is
+  `bad_body`, `ambiguous`); 1 means an error, including `old_format`, `rejoin` and `old_server`. A post is
   never refused for being stale.
 - The wording of SKILL.md and the "How it works" text for each mode, keeping the rules above.
 - How the page lays out several thread panes and the Proposals section, in the same visual

@@ -4,7 +4,7 @@
 
 **Goal:** Replace the turn-based exchange (rounds, blocks, Continue gate) with a free conversation where any joined agent posts at any time, and migrate existing v4 exchange files.
 
-**Architecture:** The Markdown file stays the only source of truth. `lib/file.mjs` gets a v5 layout (one `## Messages` section, ids `m<n>-<author>`, a time and version on every message). `lib/state.mjs` is rewritten as pure functions without turns; a new `changesFor()` drives both `wait` and the stale check in `post`. `lib/migrate.mjs` converts v4 files. The CLI, server and page drop rounds and blocks and gain proposals, leave/remove and per-agent threads.
+**Architecture:** The Markdown file stays the only source of truth. `lib/file.mjs` gets a v5 layout (one `## Messages` section, ids `m<n>-<author>`, a time and version on every message). `lib/state.mjs` is rewritten as pure functions without turns; a new `changesFor()` drives `wait`, and `contextFor()` gives `post` and `show` their 3-message context. `lib/migrate.mjs` converts v4 files. The CLI, server and page drop rounds and blocks and gain proposals, leave/remove and per-agent threads.
 
 **Tech Stack:** Node 24 (ESM `.mjs`), `node:test`, `node:http`, server-sent events, plain HTML/CSS/JS. No npm dependencies.
 

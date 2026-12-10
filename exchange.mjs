@@ -9,7 +9,7 @@ import { makeId, nameFor, createExchange, readExchange, mutate, listExchanges, f
 import { migrateAll } from './lib/migrate.mjs';
 import * as S from './lib/state.mjs';
 import { waitFor, formatWait } from './lib/wait.mjs';
-import { formatShow, formatMessages } from './lib/show.mjs';
+import { formatShow, formatMessages, formatProposal } from './lib/show.mjs';
 
 const PORT = Number(process.env.EXCHANGE_PORT || 4747);
 const REFUSALS = new Set(['bad_state', 'bad_body', 'ambiguous']);
@@ -149,7 +149,10 @@ const commands = {
     const m = d.messages.at(-1);
     const { before, crossed } = S.contextFor(d, { name, since: seen, around: m.id });
     const filesDir = attachmentsDir(id);
-    console.log([`posted: ${m.id}`, ...m.attachments.map((a) => `  attached: ${join(filesDir, a)}`), `version: ${d.meta.version}`,
+    // An accept that completes a proposal doesn't wake its author, so the output says where it stands.
+    const row = d.proposals.find((p) => p.entry === (m.tag === 'proposal' ? m.id : m.ref));
+    const proposal = ['proposal', 'accept', 'counter'].includes(m.tag) && row ? [formatProposal(row)] : [];
+    console.log([`posted: ${m.id}`, ...m.attachments.map((a) => `  attached: ${join(filesDir, a)}`), `version: ${d.meta.version}`, ...proposal,
       '', 'context (already seen):', '', formatMessages(before, filesDir),
       '', 'crossed with your message:', '', crossed.length ? formatMessages(crossed, filesDir) : '(nothing)'].join('\n'));
   },

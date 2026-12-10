@@ -101,7 +101,8 @@ test('a v4 file is detected', () => {
   assert.equal(isV4(fx('v4-full.md')), true);
   assert.equal(isV4(fx('peer3.md')), false);
   assert.equal(isV4(fx('library2.md')), false);
-  assert.throws(() => parse(v4), (e) => e instanceof ExchangeError && e.code === 'old_format' && e.message.includes('exchange.mjs migrate'));
+  assert.throws(() => parse(v4), (e) => e instanceof ExchangeError && e.code === 'old_format'
+    && e.message.endsWith('this exchange uses the old format. Ask the developer to run `node ~/.claude/skills/exchange/exchange.mjs migrate`.'));
 });
 
 test('assertSafeBody refuses structural lines and a line starting with Status:', () => {

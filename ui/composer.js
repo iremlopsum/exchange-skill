@@ -1,11 +1,17 @@
-// The composer: notes and commands, the @ autocomplete, and the hint naming who will be notified.
+// The composer: notes and commands, the @ autocomplete, the hint naming who will be notified,
+// and images pasted or dropped in to send with a note.
 // app.js owns the exchange; this module reads it through `getDoc` and writes through `act`.
 
-export function initComposer({ getDoc, act, showError, removeParticipant, colorVars, avatar, esc, listNames, roleLabel }) {
+const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
+
+export function initComposer({ exchangeId, getDoc, act, showError, removeParticipant, colorVars, avatar, esc, listNames, roleLabel }) {
   const $ = (s) => document.querySelector(s);
   const active = () => getDoc().participants.filter((p) => p.state !== 'left');
   const input = $('#in');
   let ac = null; // { start, query, items, sel } while the list is open
+  let images = []; // { file, url } waiting to go out with the next note
+  let sending = false;
 
   function setComposer(v) {
     input.value = v;
@@ -93,6 +99,88 @@ export function initComposer({ getDoc, act, showError, removeParticipant, colorV
     pick(li.dataset.pick);
   });
 
+  // ---- Images ----
+
+  function drawChips() {
+    const box = $('#chips');
+    box.hidden = !images.length;
+    box.innerHTML = images.map((im, i) => `<span class="chip"><img src="${esc(im.url)}" alt="Image ${i + 1} to send"><button type="button" data-unchip="${i}" aria-label="Remove image ${i + 1}" title="Remove">×</button></span>`).join('');
+  }
+
+  function addImages(files) {
+    const picked = [...files].filter((f) => f.type.startsWith('image/'));
+    if (!picked.length) return false;
+    for (const f of picked) {
+      if (!IMAGE_TYPES.includes(f.type)) { showError('Only PNG, JPEG, GIF and WebP images can be added.'); continue; }
+      if (f.size > MAX_IMAGE_BYTES) { showError('That image is larger than 10 MB. Crop or shrink it, then add it again.'); continue; }
+      images.push({ file: f, url: URL.createObjectURL(f) });
+    }
+    drawChips();
+    input.focus();
+    return true;
+  }
+
+  function clearImages() {
+    for (const im of images) URL.revokeObjectURL(im.url);
+    images = [];
+    drawChips();
+  }
+
+  $('#chips').addEventListener('click', (ev) => {
+    const b = ev.target.closest('[data-unchip]');
+    if (!b) return;
+    const [im] = images.splice(Number(b.dataset.unchip), 1);
+    URL.revokeObjectURL(im.url);
+    drawChips();
+    input.focus();
+  });
+
+  // A pasted screenshot becomes a chip; pasted text still goes into the box.
+  input.addEventListener('paste', (ev) => {
+    const files = ev.clipboardData?.files;
+    if (files?.length && addImages(files) && !ev.clipboardData.getData('text/plain')) ev.preventDefault();
+  });
+
+  // Dropping an image anywhere on the page adds it, rather than the browser opening it.
+  const hasFiles = (ev) => [...(ev.dataTransfer?.types ?? [])].includes('Files');
+  document.addEventListener('dragover', (ev) => {
+    if (!hasFiles(ev)) return;
+    ev.preventDefault();
+    $('#form').classList.add('drop');
+  });
+  document.addEventListener('dragleave', (ev) => { if (!ev.relatedTarget) $('#form').classList.remove('drop'); });
+  document.addEventListener('drop', (ev) => {
+    if (!hasFiles(ev)) return;
+    ev.preventDefault();
+    $('#form').classList.remove('drop');
+    addImages(ev.dataTransfer.files);
+  });
+
+  // Each image is uploaded first; the note then claims the uploads by their tokens.
+  async function sendNote(text) {
+    if (!images.length) return act('note', { text });
+    sending = true;
+    $('#send').disabled = true;
+    try {
+      const tokens = [];
+      for (const im of images) {
+        const res = await fetch(`/api/x/${encodeURIComponent(exchangeId)}/upload`, { method: 'POST', headers: { 'content-type': im.file.type }, body: im.file });
+        const r = await res.json().catch(() => ({ ok: false, message: `The server answered ${res.status}.` }));
+        if (!r.ok) { showError(r.message || 'The image could not be uploaded.'); return false; }
+        tokens.push(r.token);
+      }
+      const ok = await act('note', { text, attachments: tokens });
+      if (ok) clearImages();
+      return ok;
+    } catch {
+      showError('The image could not be uploaded. Check that the exchange server is still running.');
+      return false;
+    } finally {
+      sending = false;
+      $('#send').disabled = false;
+    }
+  }
+
   // ---- Commands ----
 
   const COMMANDS = 'Try /pause, /continue, /answer, /sendback, /remove or /close.';
@@ -101,7 +189,7 @@ export function initComposer({ getDoc, act, showError, removeParticipant, colorV
     ev.preventDefault();
     closeAc();
     const v = input.value.trim();
-    if (!v) return;
+    if (sending || (!v && !images.length)) return;
     let ok;
     if (v === '/pause') ok = await act('pause');
     else if (v === '/continue') ok = await act('continue');
@@ -121,7 +209,7 @@ export function initComposer({ getDoc, act, showError, removeParticipant, colorV
       if (!qid) { showError('There is no open question to answer.'); return; }
       ok = await act('answer', { qid, text: m ? m[2] : rest });
     } else if (v.startsWith('/')) { showError(`Unknown command ${v.split(' ')[0]}. ${COMMANDS}`); return; }
-    else ok = await act('note', { text: v });
+    else ok = await sendNote(v);
     if (ok) { input.value = ''; updateHint(); }
   };
 

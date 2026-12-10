@@ -260,7 +260,7 @@ Status: open
 - `## Outcome` is replaced by `## Proposals`, which lists every proposal with who has accepted it
   and whether the developer approved or sent it back.
 - Developer entries record their source: `page` or `<name>-tab`.
-- Bodies may not start a line with `##`, `###`, `####` or `Status:`.
+- Bodies may not start a line with `##`, `###`, `####`, `Status:` or `Attached:`.
 - A message with images has an `Attached: <name>, <name>` line right after its heading. The
   names are files in `~/.claude/exchanges/<id>/files/`.
 - All writes go through `exchange.mjs`. It takes a lock and bumps `version` on every write.

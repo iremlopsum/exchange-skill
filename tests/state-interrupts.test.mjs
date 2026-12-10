@@ -66,7 +66,7 @@ test('ack handles the 👎 and refuses when there is none', () => {
   const v = d.meta.version;
   d = rt(ack(d, { name: 'images', entry: 'm3-images', body: 'I will use one hour.', now }));
   const m = d.messages.at(-1);
-  assert.deepEqual(m, { id: 'm4-images', n: 4, author: 'images', tag: 'ack', ref: 'm3-images', via: null, at: '2026-12-08T11:00Z', v: d.meta.version, body: 'I will use one hour.' });
+  assert.deepEqual(m, { id: 'm4-images', n: 4, author: 'images', tag: 'ack', ref: 'm3-images', via: null, at: '2026-12-08T11:00Z', v: d.meta.version, attachments: [], body: 'I will use one hour.' });
   assert.deepEqual(d.reactions[0], { entry: 'm3-images', kind: 'down', state: 'handled', reason: null, v: d.meta.version });
   assert.deepEqual(changesFor(d, 'images', v), []);
   assert.deepEqual(changesFor(d, 'bff', v), ['new 1']);
@@ -144,7 +144,7 @@ test('closing a thread stores the outcome word for word as a developer note and 
   d = rt(closeThread(d, { agent: 'web', outcome: 'yield', text, via: 'web-tab', now }));
   const m = d.messages.at(-1);
   assert.deepEqual(m, { id: 'm4-developer', n: 4, author: 'developer', tag: null, ref: null, via: 'web-tab', at: '2026-12-08T11:00Z',
-    v: d.meta.version, body: `The agent was right.\n\n${text}` });
+    v: d.meta.version, attachments: [], body: `The agent was right.\n\n${text}` });
   assert.equal(d.threads[0].outcome, `The agent was right. ${JSON.stringify(text)}`);
   assert.equal(d.threads[0].v, d.meta.version);
   assert.deepEqual(changesFor(d, 'web', v), ['thread-reply m2-web', 'new 1']);

@@ -25,6 +25,14 @@ const md = (s) => render(s, names()).replace(/class="mention" data-p="(\d+)"/g, 
 const byId = (mid) => doc.messages.find((m) => m.id === mid);
 const ref = (mid) => `<a class="ref" href="#${esc(mid)}">${esc(mid)}</a>`;
 const openThreads = () => doc.threads.filter((t) => t.outcome === null);
+// Thumbnails link to the full image, which opens in a new tab.
+function images(e) {
+  if (!e.attachments?.length) return '';
+  return `<div class="att">${e.attachments.map((n) => {
+    const src = esc(`/x/${encodeURIComponent(id)}/files/${encodeURIComponent(n)}`);
+    return `<a href="${src}" target="_blank" rel="noopener"><img src="${src}" loading="lazy" alt="Image from ${esc(e.author)}"></a>`;
+  }).join('')}</div>`;
+}
 const listNames = (xs) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`);
 
 function ago(at) {
@@ -117,7 +125,7 @@ function devNote(e) {
   if (e.tag === 'approve') return `<div class="dev-line" id="${e.id}"><b>You approved ${ref(e.ref)}</b>${from ? `, ${from}` : ''}</div>`;
   const q = doc.questions.find((x) => x.answer === e.id);
   const label = e.tag === 'send-back' ? `<span class="label">Sent back ${ref(e.ref)}</span>` : q ? `<span class="label">Answer to ${esc(q.id)}: ${esc(q.text)}</span>` : '';
-  return `<div class="dev-note" id="${e.id}">${label}${md(e.body)}<span class="meta"><b>You</b>${from ? `, ${from}` : ''}. Saved word for word.</span></div>`;
+  return `<div class="dev-note" id="${e.id}">${label}${e.body ? md(e.body) : ''}${images(e)}<span class="meta"><b>You</b>${from ? `, ${from}` : ''}. Saved word for word.</span></div>`;
 }
 
 function entryHtml(e) {
@@ -125,14 +133,14 @@ function entryHtml(e) {
   const s = side(e.author);
   if (e.tag === 'later') {
     const line = e.body.replace(/\s+/g, ' ').trim();
-    return `<div class="line ${s}" id="${e.id}" style="${colorVars(e.author)}" title="${esc(e.body)}"><i></i><span><b>${esc(e.author)}</b> will answer ${ref(e.ref)} later${line ? `: ${esc(line)}` : ''}</span></div>`;
+    return `<div class="line ${s}" id="${e.id}" style="${colorVars(e.author)}" title="${esc(e.body)}"><i></i><span><b>${esc(e.author)}</b> will answer ${ref(e.ref)} later${line ? `: ${esc(line)}` : ''}</span></div>${images(e)}`;
   }
   // An accept with nothing to add is a one-line note rather than an empty bubble.
-  if (!e.body.trim()) return `<div class="line ${s}" id="${e.id}" style="${colorVars(e.author)}"><i></i><span><b>${esc(e.author)}</b> ${tagLabel(e)}</span></div>`;
+  if (!e.body.trim() && !e.attachments?.length) return `<div class="line ${s}" id="${e.id}" style="${colorVars(e.author)}"><i></i><span><b>${esc(e.author)}</b> ${tagLabel(e)}</span></div>`;
   const r = doc.reactions.find((x) => x.entry === e.id);
   return `<div class="msg ${s} tag-${e.tag ?? 'none'} ${r ? r.kind : ''}" id="${e.id}" style="${colorVars(e.author)}">
     ${avatar(e.author)}<div class="stack"><span class="name">${esc(e.author)}<small title="${esc(e.at)}">${esc(e.id)}${e.tag ? ` · ${tagLabel(e)}` : ''}</small></span>
-    <div class="bubble">${md(e.body)}</div>${reactionRow(e)}</div></div>`;
+    <div class="bubble">${e.body.trim() ? md(e.body) : ''}${images(e)}</div>${reactionRow(e)}</div></div>`;
 }
 
 function whoPill(p) {
@@ -356,7 +364,7 @@ document.addEventListener('keydown', (ev) => {
 
 $('#pausebtn').onclick = () => act(doc.meta.status === 'paused' ? 'continue' : 'pause');
 
-const { setComposer, updateHint } = initComposer({ getDoc: () => doc, act, showError, removeParticipant, colorVars, avatar, esc, listNames, roleLabel });
+const { setComposer, updateHint } = initComposer({ exchangeId: id, getDoc: () => doc, act, showError, removeParticipant, colorVars, avatar, esc, listNames, roleLabel });
 
 await load();
 const es = new EventSource(`/api/x/${encodeURIComponent(id)}/events`);

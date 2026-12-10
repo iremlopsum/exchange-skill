@@ -23,7 +23,7 @@ test('parse reads messages, questions, reactions, proposals and threads', () => 
   const d = parse(fx('peer3.md'));
   assert.equal(d.messages.length, 17);
   assert.deepEqual(d.messages[3], { id: 'm4-developer', n: 4, author: 'developer', tag: null, ref: null, via: 'page',
-    at: '2026-12-08T17:03Z', v: 11, body: 'Yes, uploads can go straight to the bucket.' });
+    at: '2026-12-08T17:03Z', v: 11, attachments: [], body: 'Yes, uploads can go straight to the bucket.' });
   assert.equal(d.messages[7].body, '');
   assert.deepEqual(d.questions[1], { id: 'q2', state: 'answered', from: 'web', after: 'm2-web', text: 'Can uploads skip bff?', answer: 'm4-developer' });
   assert.deepEqual(d.reactions[0], { entry: 'm2-web', kind: 'up', state: null, reason: null, v: 9 });
@@ -51,7 +51,7 @@ test('message heading carries tag, ref, via, time and version', () => {
   const text = fx('peer3.md').replace('### m5-images [later m4-developer] · 2026-12-08T17:04Z · v12',
     '### m5-images [later m4-developer] (via page) · 2026-12-10T09:33Z · v6');
   const { body, ...head } = parse(text).messages[4];
-  assert.deepEqual(head, { id: 'm5-images', n: 5, author: 'images', tag: 'later', ref: 'm4-developer', via: 'page', at: '2026-12-10T09:33Z', v: 6 });
+  assert.deepEqual(head, { id: 'm5-images', n: 5, author: 'images', tag: 'later', ref: 'm4-developer', via: 'page', at: '2026-12-10T09:33Z', v: 6, attachments: [] });
 });
 
 test('a tag that needs a ref without one fails', () => {

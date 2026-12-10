@@ -18,7 +18,7 @@ test('newDoc starts gathering with the opening message and round-trips through t
   const d = peers();
   assert.equal(d.meta.status, 'gathering');
   assert.equal(d.meta.format, 5);
-  assert.deepEqual(d.messages[0], { id: 'm1-bff', n: 1, author: 'bff', tag: null, ref: null, via: null, at: '2026-12-08T10:00Z', v: 1, body: 'opening' });
+  assert.deepEqual(d.messages[0], { id: 'm1-bff', n: 1, author: 'bff', tag: null, ref: null, via: null, at: '2026-12-08T10:00Z', v: 1, attachments: [], body: 'opening' });
   assert.deepEqual(d.participants.map((p) => [p.name, p.role, p.state]), [['bff', 'peer', 'joined'], ['web', 'peer', 'joined'], ['images', 'peer', 'joined']]);
   assert.deepEqual(pair().participants.map((p) => p.role), ['requester', 'library']);
   assert.deepEqual(parse(serialize(d)), d);

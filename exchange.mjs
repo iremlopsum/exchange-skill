@@ -3,8 +3,9 @@
 // through these commands, so every write is locked and validated.
 import { parseArgs } from 'node:util';
 import { readFileSync, realpathSync } from 'node:fs';
+import { join } from 'node:path';
 import { ExchangeError } from './lib/file.mjs';
-import { makeId, nameFor, createExchange, readExchange, mutate, listExchanges, findForRepo, findGathering, filePath, repoRoot, exchangesDir } from './lib/store.mjs';
+import { makeId, nameFor, createExchange, readExchange, mutate, listExchanges, findForRepo, findGathering, filePath, repoRoot, exchangesDir, attachmentsDir, saveAttachment, removeAttachments } from './lib/store.mjs';
 import { migrateAll } from './lib/migrate.mjs';
 import * as S from './lib/state.mjs';
 import { waitFor, formatWait } from './lib/wait.mjs';
@@ -22,6 +23,7 @@ const OPTIONS = {
   timeout: { type: 'string' }, poll: { type: 'string' }, debounce: { type: 'string' },
   // Agents still on the v4 instructions pass --version; accepting it lets them reach the rejoin message.
   version: { type: 'string' },
+  attach: { type: 'string', multiple: true },
   json: { type: 'boolean' }, foreground: { type: 'boolean' },
 };
 
@@ -70,6 +72,22 @@ function pickToJoin(root) {
   throw new ExchangeError('not_found', 'No exchange is waiting for participants. Ask the developer for the join line.');
 }
 
+// Writes a message with the --attach images. Its id is known only inside the lock, so the
+// files are copied there, and removed again if the write is refused.
+async function withImages(o, id, author, write) {
+  const saved = [];
+  try {
+    return await mutate(id, (x) => {
+      const mid = S.nextMessageId(x, author);
+      for (const [i, p] of (o.attach ?? []).entries()) saved.push(saveAttachment(id, mid, i + 1, p));
+      return write(x, [...saved]);
+    });
+  } catch (e) {
+    removeAttachments(id, saved);
+    throw e;
+  }
+}
+
 const status = (d) => `status: ${d.meta.status}\nversion: ${d.meta.version}`;
 
 const commands = {
@@ -114,7 +132,7 @@ const commands = {
   },
   show(o, id) {
     const doc = readExchange(id);
-    console.log(o.json ? JSON.stringify({ file: filePath(id), doc }, null, 2) : formatShow(doc, { after: o.after, filePath: filePath(id) }));
+    console.log(o.json ? JSON.stringify({ file: filePath(id), doc }, null, 2) : formatShow(doc, { after: o.after, filePath: filePath(id), filesDir: attachmentsDir(id) }));
   },
   async post(o, id) {
     const name = need(o.as, 'as');
@@ -122,23 +140,30 @@ const commands = {
     const tag = o.tag ?? (ref === null ? null : 're');
     const body = text(o, { required: false });
     let seen;
-    const d = await mutate(id, (x) => {
-      const next = S.post(x, { name, body, tag, ref });
+    const d = await withImages(o, id, name, (x, attachments) => {
+      const next = S.post(x, { name, body, tag, ref, attachments });
       // Checked after S.post, so an agent on the v4 instructions (no --since) is told to rejoin.
       seen = since(o);
       return next;
     });
     const m = d.messages.at(-1);
     const { before, crossed } = S.contextFor(d, { name, since: seen, around: m.id });
-    console.log([`posted: ${m.id}`, `version: ${d.meta.version}`, '', 'context (already seen):', '', formatMessages(before),
-      '', 'crossed with your message:', '', crossed.length ? formatMessages(crossed) : '(nothing)'].join('\n'));
+    const filesDir = attachmentsDir(id);
+    console.log([`posted: ${m.id}`, ...m.attachments.map((a) => `  attached: ${join(filesDir, a)}`), `version: ${d.meta.version}`,
+      '', 'context (already seen):', '', formatMessages(before, filesDir),
+      '', 'crossed with your message:', '', crossed.length ? formatMessages(crossed, filesDir) : '(nothing)'].join('\n'));
   },
   async ask(o, id) {
     const d = await mutate(id, (x) => S.ask(x, { from: need(o.from, 'from'), text: text(o) }));
     console.log(`question ${d.questions.at(-1).id} added`);
   },
   async answer(o, id) { await mutate(id, (d) => S.answer(d, { qid: need(o.qid, 'qid'), text: text(o), via: need(o.via, 'via') })); console.log('answered'); },
-  async note(o, id) { await mutate(id, (d) => S.note(d, { text: text(o), via: need(o.via, 'via') })); console.log('note saved'); },
+  async note(o, id) {
+    const t = text(o, { required: !o.attach?.length });
+    const via = need(o.via, 'via');
+    await withImages(o, id, 'developer', (d, attachments) => S.note(d, { text: t, via, attachments }));
+    console.log('note saved');
+  },
   async pause(o, id) { console.log(status(await mutate(id, S.pause))); },
   async continue(o, id) { console.log(status(await mutate(id, S.resume))); },
   async close(o, id) { console.log(status(await mutate(id, S.close))); },

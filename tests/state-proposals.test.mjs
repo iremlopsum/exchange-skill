@@ -97,7 +97,7 @@ test('leaving completes the acceptances', () => {
   let d = accept(propose(P(), 'bff'), 'web', 'm2-bff');
   const v = d.meta.version;
   d = rt(leave(d, { name: 'images' }));
-  assert.deepEqual(row(d, 'm2-bff'), { entry: 'm2-bff', state: 'waiting', needs: ['web', 'images'], accepted: ['web'], by: null, v: d.meta.version });
+  assert.deepEqual(row(d, 'm2-bff'), { entry: 'm2-bff', state: 'waiting', needs: ['web'], accepted: ['web'], by: null, v: d.meta.version });
   assert.deepEqual(changesFor(d, 'bff', v), ['approve-wait m2-bff']);
   assert.deepEqual(changesFor(d, 'web', v), ['approve-wait m2-bff']);
   const removed = remove(accept(propose(P(), 'bff'), 'web', 'm2-bff'), { name: 'images' });
@@ -107,6 +107,27 @@ test('leaving completes the acceptances', () => {
   const solo = propose(alone, 'bff');
   assert.equal(row(solo, 'm2-bff').state, 'waiting');
   assert.deepEqual(changesFor(solo, 'bff', alone.meta.version), []);
+});
+
+test('an agent that left and rejoined is not needed again', () => {
+  let d = propose(P(), 'bff');
+  d = leave(d, { name: 'images' });
+  assert.deepEqual(row(d, 'm2-bff').needs, ['web']);
+  d = join(d, { name: 'images', path: '/r/images' });
+  assert.equal(d.participants[2].state, 'joined');
+  d = rt(accept(d, 'web', 'm2-bff'));
+  assert.deepEqual([row(d, 'm2-bff').state, row(d, 'm2-bff').needs], ['waiting', ['web']]);
+  // Settled rows keep their record of who was needed.
+  let a = approve(accept(accept(propose(P(), 'bff'), 'web', 'm2-bff'), 'images', 'm2-bff'), { entry: 'm2-bff', via: 'page' });
+  a = leave(a, { name: 'images' });
+  assert.deepEqual(row(a, 'm2-bff').needs, ['web', 'images']);
+});
+
+test('a proposal and a counter need text', () => {
+  assert.throws(() => propose(P(), 'bff', ' '), { code: 'bad_body' });
+  const d = propose(P(), 'bff');
+  assert.throws(() => counter(d, 'web', 'm2-bff', ''), { code: 'bad_body' });
+  assert.equal(accept(d, 'web', 'm2-bff').messages.at(-1).body, '');
 });
 
 test('several proposals can be open at once', () => {

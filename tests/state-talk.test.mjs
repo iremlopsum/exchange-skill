@@ -82,6 +82,18 @@ test('contextFor returns the 3 messages before', () => {
   assert.throws(() => contextFor(P(), { name: 'bff', since: 0, around: 'm7-bff' }), { code: 'bad_state' });
 });
 
+test('a crossing message appears only in crossed', () => {
+  let d = P();
+  for (const n of ['web', 'images', 'bff', 'web']) d = say(d, n);
+  const v = d.meta.version; // web reads here
+  d = say(d, 'images', 'images answers');
+  d = note(d, { text: 'Use the webhook.', via: 'page' });
+  d = say(d, 'web', 'web answers');
+  const { before, crossed } = contextFor(d, { name: 'web', since: v, around: 'm8-web' });
+  assert.deepEqual(ids(crossed), ['m6-images', 'm7-developer']);
+  assert.deepEqual(ids(before), ['m3-images', 'm4-bff', 'm5-web']);
+});
+
 test('own writes are not changes', () => {
   let d = P();
   const v = d.meta.version;

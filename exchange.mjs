@@ -149,12 +149,16 @@ const commands = {
     const m = d.messages.at(-1);
     const { before, crossed } = S.contextFor(d, { name, since: seen, around: m.id });
     const filesDir = attachmentsDir(id);
-    // An accept that completes a proposal doesn't wake its author, so the output says where it stands.
+    // An accept that completes a proposal doesn't wake the agent who accepted, so the output says where it stands.
     const row = d.proposals.find((p) => p.entry === (m.tag === 'proposal' ? m.id : m.ref));
     const proposal = ['proposal', 'accept', 'counter'].includes(m.tag) && row ? [formatProposal(row)] : [];
+    // The agent's next wait starts after this post, so changes since --since that aren't messages
+    // (a 👎, a thread reply, a proposal state) would never wake it; they're listed here instead.
+    const also = S.changesFor(d, name, seen).filter((l) => !/^(new|mention) /.test(l));
     console.log([`posted: ${m.id}`, ...m.attachments.map((a) => `  attached: ${join(filesDir, a)}`), `version: ${d.meta.version}`, ...proposal,
       '', 'context (already seen):', '', formatMessages(before, filesDir),
-      '', 'crossed with your message:', '', crossed.length ? formatMessages(crossed, filesDir) : '(nothing)'].join('\n'));
+      '', 'crossed with your message:', '', crossed.length ? formatMessages(crossed, filesDir) : '(nothing)',
+      ...(also.length ? ['', 'also since you read:', ...also] : [])].join('\n'));
   },
   async ask(o, id) {
     const d = await mutate(id, (x) => S.ask(x, { from: need(o.from, 'from'), text: text(o) }));

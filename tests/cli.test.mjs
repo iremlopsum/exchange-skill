@@ -166,6 +166,34 @@ test('a proposal wakes the others with accept-or-counter; accepts complete it an
   assert.equal(d.meta.status, 'open');
 });
 
+test('post prints where the proposal stands after a proposal, an accept or a counter', () => {
+  start();
+  const p = post('api', ['--tag', 'proposal', '--body', 'PLAN']);
+  assert.match(p.out, /^version: \d+\nproposal m2-api \[open\]: needs ui, web; accepted by nobody$/m);
+  const a = post('ui', ['--tag', 'accept', '--on', 'm2-api']);
+  assert.match(a.out, /^proposal m2-api \[open\]: needs ui, web; accepted by ui$/m);
+  const c = post('web', ['--tag', 'counter', '--on', 'm2-api', '--body', 'Web needs a cursor.']);
+  assert.match(c.out, /^proposal m2-api \[countered\]: needs ui, web; accepted by ui$/m);
+  assert.doesNotMatch(post('ui', ['--body', 'Plain.']).out, /^proposal /m);
+});
+
+test('a 👎 that lands between a read and a post is listed by the post, since the next wait starts after it', async () => {
+  start();
+  const read = version(id);
+  assert.equal(cli(['react', id, '--on', 'm1-api', '--kind', 'down', '--via', 'page']).code, 0);
+  const p = post('api', ['--body', 'More detail.'], read);
+  assert.equal(p.code, 0, p.err);
+  assert.match(p.out, /\nalso since you read:\nhandle-reaction m1-api\n$/);
+  const after = /^version: (\d+)$/m.exec(p.out)[1];
+  const w = await cliAsync(['wait', id, '--as', 'api', '--since', after, '--timeout', '300', ...WAIT]);
+  assert.match(w.out, /^timeout$/m);
+  // Messages that arrived are under crossed, so new and mention lines aren't repeated.
+  post('ui', ['--body', '@api one question.']);
+  const q = post('api', ['--body', 'Answer.'], Number(after));
+  assert.match(q.out, /crossed with your message:\n\n### m3-ui/);
+  assert.doesNotMatch(q.out, /also since you read:/);
+});
+
 test('sendback stores the developer text word for word with its source', () => {
   start();
   post('api', ['--tag', 'proposal', '--body', 'PLAN']);

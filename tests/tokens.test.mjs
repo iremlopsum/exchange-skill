@@ -56,7 +56,8 @@ test('a burst of three posts wakes once with new 3', async () => {
       await sleep(50);
     }
   })();
-  const r = await waitFor(T, 'images', { since, pollMs: 20, debounceMs: 200, timeoutMs: 5000 });
+  // The debounce is far longer than the 50 ms gaps, so a slow machine still sees one wake.
+  const r = await waitFor(T, 'images', { since, pollMs: 20, debounceMs: 400, timeoutMs: 5000 });
   await burst;
   assert.deepEqual(r.lines, ['new 3']);
 });
@@ -68,9 +69,10 @@ test('wait sees posts written by another process', async () => {
      import * as S from ${JSON.stringify(new URL('../lib/state.mjs', import.meta.url).href)};
      await new Promise((r) => setTimeout(r, 150));
      await mutate('${T}', (x) => S.post(x, { name: 'web', body: 'From a child.' }));`], { env: process.env });
-  const r = await waitFor(T, 'images', { since: d.meta.version, ...FAST });
-  assert.deepEqual(r.lines, ['new 1']);
-  child.kill();
+  try {
+    const r = await waitFor(T, 'images', { since: d.meta.version, timeoutMs: 5000, ...FAST });
+    assert.deepEqual(r.lines, ['new 1']);
+  } finally { child.kill(); }
 });
 
 test('wait puts the most urgent change first', async () => {

@@ -107,10 +107,17 @@ export function initComposer({ exchangeId, getDoc, act, showError, removePartici
     box.innerHTML = images.map((im, i) => `<span class="chip"><img src="${esc(im.url)}" alt="Image ${i + 1} to send"><button type="button" data-unchip="${i}" aria-label="Remove image ${i + 1}" title="Remove">×</button></span>`).join('');
   }
 
+  // While a note is going out, its images are fixed, so nothing is lost or sent twice.
+  const busy = () => {
+    if (sending) showError('Wait until the note is saved, then add or remove images.');
+    return sending;
+  };
+
+  // True when there were files to handle, so the caller can stop the browser's default.
   function addImages(files) {
-    const picked = [...files].filter((f) => f.type.startsWith('image/'));
-    if (!picked.length) return false;
-    for (const f of picked) {
+    if (!files.length) return false;
+    if (busy()) return true;
+    for (const f of files) {
       if (!IMAGE_TYPES.includes(f.type)) { showError('Only PNG, JPEG, GIF and WebP images can be added.'); continue; }
       if (f.size > MAX_IMAGE_BYTES) { showError('That image is larger than 10 MB. Crop or shrink it, then add it again.'); continue; }
       images.push({ file: f, url: URL.createObjectURL(f) });
@@ -120,15 +127,15 @@ export function initComposer({ exchangeId, getDoc, act, showError, removePartici
     return true;
   }
 
-  function clearImages() {
-    for (const im of images) URL.revokeObjectURL(im.url);
-    images = [];
+  function clearImages(sent) {
+    for (const im of sent) URL.revokeObjectURL(im.url);
+    images = images.filter((im) => !sent.includes(im));
     drawChips();
   }
 
   $('#chips').addEventListener('click', (ev) => {
     const b = ev.target.closest('[data-unchip]');
-    if (!b) return;
+    if (!b || busy()) return;
     const [im] = images.splice(Number(b.dataset.unchip), 1);
     URL.revokeObjectURL(im.url);
     drawChips();
@@ -138,7 +145,7 @@ export function initComposer({ exchangeId, getDoc, act, showError, removePartici
   // A pasted screenshot becomes a chip; pasted text still goes into the box.
   input.addEventListener('paste', (ev) => {
     const files = ev.clipboardData?.files;
-    if (files?.length && addImages(files) && !ev.clipboardData.getData('text/plain')) ev.preventDefault();
+    if (files?.length && addImages([...files]) && !ev.clipboardData.getData('text/plain')) ev.preventDefault();
   });
 
   // Dropping an image anywhere on the page adds it, rather than the browser opening it.
@@ -153,24 +160,25 @@ export function initComposer({ exchangeId, getDoc, act, showError, removePartici
     if (!hasFiles(ev)) return;
     ev.preventDefault();
     $('#form').classList.remove('drop');
-    addImages(ev.dataTransfer.files);
+    addImages([...ev.dataTransfer.files]);
   });
 
   // Each image is uploaded first; the note then claims the uploads by their tokens.
   async function sendNote(text) {
     if (!images.length) return act('note', { text });
+    const batch = images.slice();
     sending = true;
     $('#send').disabled = true;
     try {
       const tokens = [];
-      for (const im of images) {
+      for (const im of batch) {
         const res = await fetch(`/api/x/${encodeURIComponent(exchangeId)}/upload`, { method: 'POST', headers: { 'content-type': im.file.type }, body: im.file });
         const r = await res.json().catch(() => ({ ok: false, message: `The server answered ${res.status}.` }));
         if (!r.ok) { showError(r.message || 'The image could not be uploaded.'); return false; }
         tokens.push(r.token);
       }
       const ok = await act('note', { text, attachments: tokens });
-      if (ok) clearImages();
+      if (ok) clearImages(batch);
       return ok;
     } catch {
       showError('The image could not be uploaded. Check that the exchange server is still running.');

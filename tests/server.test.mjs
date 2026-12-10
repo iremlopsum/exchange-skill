@@ -14,7 +14,7 @@ const uiDir = new URL('../ui/', import.meta.url).pathname;
 before(async () => { process.env.EXCHANGE_DIR = mkdtempSync(join(tmpdir(), 'exch-')); server = await startServer({ port: 0, uiDir }); port = server.address().port; });
 after(() => server.close());
 let n = 0, id;
-beforeEach(() => { id = `t${++n}`; const d = joinAll(peers({ id }), S.join); createExchange(d); });
+beforeEach(() => { id = `2026-12-08-bff-t${++n}`; const d = joinAll(peers({ id }), S.join); createExchange(d); });
 
 function raw(method, path, { headers = {}, body } = {}) {
   return new Promise((resolve, reject) => {

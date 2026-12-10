@@ -1,7 +1,7 @@
 import { test, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { mkdtempSync, existsSync, readFileSync, writeFileSync, truncateSync, readdirSync, utimesSync, mkdirSync } from 'node:fs';
+import { mkdtempSync, existsSync, readFileSync, writeFileSync, truncateSync, readdirSync, utimesSync, mkdirSync, copyFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parse, serialize, assertSafeBody } from '../lib/file.mjs';
@@ -115,6 +115,20 @@ test('parse refuses attachment names that are not this message\'s images', () =>
   }
 });
 
+test('parse refuses an Attached line anywhere but right after a message heading', () => {
+  let d = joinAll(peers());
+  d = statePost(d, { name: 'web', body: 'x', attachments: ['m2-web-1.png'] });
+  const text = serialize(d);
+  const cases = [
+    text.replace('Attached: m2-web-1.png\n\nx', '\nAttached: m2-web-1.png\n\nx'),
+    text.replace('Attached: m2-web-1.png\n\nx', 'Attached: m2-web-1.png\nAttached: m2-web-1.png\n\nx'),
+    text.replace('Attached: m2-web-1.png\n\nx', 'Attached: m2-web-1.png\n\nx\nAttached: m2-web-1.png'),
+    text.replace('## Messages\n', '## Messages\n\nAttached: m2-web-1.png\n'),
+    text.replace('\nStatus: open', '## Thread m2-web (web) · v9\n\n#### web · 2026-12-08T10:00Z · v9\nAttached: m2-web-1.png\n\nhi\n\nStatus: open'),
+  ];
+  for (const bad of cases) assert.throws(() => parse(bad), { code: 'bad_file' }, bad);
+});
+
 test('a body line starting with Attached: is refused', () => {
   assert.throws(() => assertSafeBody('hi\nAttached: m2-web-1.png'), { code: 'bad_body' });
   assertSafeBody('Not Attached: here');
@@ -142,7 +156,7 @@ function raw(method, path, { headers = {}, body } = {}) {
     req.end();
   });
 }
-const upload = (bytes, type = 'image/png', headers = {}) => raw('POST', `/api/x/${id}/upload`, { headers: { 'content-type': type, ...headers }, body: bytes });
+const upload = (bytes, type = 'image/png', headers = {}, x = id) => raw('POST', `/api/x/${x}/upload`, { headers: { 'content-type': type, ...headers }, body: bytes });
 const action = (payload) => raw('POST', `/api/x/${id}/action`, { headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
 
 test('GET files/<name> serves the image with nosniff; ../ and unknown names are 404', async () => {
@@ -212,6 +226,27 @@ test('an upload clears pending files older than an hour', async () => {
   await upload(PNG);
   assert.ok(!existsSync(old));
   assert.equal(readdirSync(pending).length, 1);
+});
+
+// A real exchange file sits next to EXCHANGE_DIR, so a path that escaped the folder would find it.
+test('ids that are not of the makeId shape are refused without touching files outside the folder', async () => {
+  const parent = join(process.env.EXCHANGE_DIR, '..');
+  const name = `outside-${process.pid}-${Date.now()}`;
+  copyFileSync(filePath(id), join(parent, `${name}.md`));
+  try {
+    const r = await raw('POST', `/api/x/..%2F${name}/action`, { headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'pause' }) });
+    assert.equal(r.status, 404);
+    assert.equal((await raw('POST', '/api/x/..%2F..%2Ftmp%2Ffoo/action', { headers: { 'content-type': 'application/json' }, body: '{"action":"pause"}' })).status, 404);
+    assert.equal((await raw('GET', `/api/x/..%2F${name}`)).status, 404);
+    assert.equal((await upload(PNG, 'image/png', {}, `..%2F${name}`)).status, 404);
+    const shown = cli(['show', `../${name}`]);
+    assert.equal(shown.code, 1);
+    assert.match(shown.err, /^not_found: /);
+    assert.equal(cli(['show', '../x']).code, 1);
+    assert.equal(cli(['note', `../${name}`, '--via', 'page', '--body', 'x']).code, 1);
+    assert.equal(readFileSync(join(parent, `${name}.md`), 'utf8'), readFileSync(filePath(id), 'utf8'));
+    assert.ok(!existsSync(join(parent, `${name}.md.lock`)) && !existsSync(join(parent, name)));
+  } finally { rmSync(join(parent, `${name}.md`), { force: true }); }
 });
 
 test('migrate ignores the exchange folders', () => {

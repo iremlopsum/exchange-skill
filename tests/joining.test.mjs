@@ -10,7 +10,8 @@ import { startServer } from '../lib/server.mjs';
 import { cli, repo } from './helpers/cli.mjs';
 
 beforeEach(() => { process.env.EXCHANGE_DIR = mkdtempSync(pjoin(tmpdir(), 'exch-')); });
-const base = (mode = 'peer') => S.newDoc({ id: 'g', title: 'G', mode, starter: { name: 'bff', path: '/r/bff' }, body: 'opening' });
+const G = '2026-12-08-bff-g';
+const base = (mode = 'peer') => S.newDoc({ id: G, title: 'G', mode, starter: { name: 'bff', path: '/r/bff' }, body: 'opening' });
 
 test('newDoc creates a gathering exchange with only the starter', () => {
   const d = base();
@@ -126,10 +127,10 @@ test('POST begin starts the exchange', async () => {
   const server = await startServer({ port: 0 });
   const port = server.address().port;
   const status = await new Promise((resolve) => {
-    const req = http.request({ host: '127.0.0.1', port, method: 'POST', path: '/api/x/g/action', headers: { host: `127.0.0.1:${port}`, 'content-type': 'application/json' } }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)); });
+    const req = http.request({ host: '127.0.0.1', port, method: 'POST', path: `/api/x/${G}/action`, headers: { host: `127.0.0.1:${port}`, 'content-type': 'application/json' } }, (res) => { res.resume(); res.on('end', () => resolve(res.statusCode)); });
     req.end(JSON.stringify({ action: 'begin' }));
   });
   server.close();
   assert.equal(status, 200);
-  assert.equal(readExchange('g').meta.status, 'open');
+  assert.equal(readExchange(G).meta.status, 'open');
 });

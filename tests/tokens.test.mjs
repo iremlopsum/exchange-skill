@@ -8,7 +8,7 @@ import * as S from '../lib/state.mjs';
 import { createExchange, mutate, readExchange } from '../lib/store.mjs';
 import { waitFor, formatWait } from '../lib/wait.mjs';
 import { formatShow } from '../lib/show.mjs';
-import { peers, joinAll, write } from './helpers/docs.mjs';
+import { peers, joinAll, write, T } from './helpers/docs.mjs';
 
 beforeEach(() => { process.env.EXCHANGE_DIR = mkdtempSync(join(tmpdir(), 'exch-')); });
 
@@ -20,8 +20,8 @@ const FAST = { pollMs: 20, debounceMs: 50 };
 test('wait wakes on a message from someone else and prints new 1 and the version', async () => {
   const d = started();
   const since = d.meta.version;
-  setTimeout(() => mutate('t', (x) => S.post(x, { name: 'web', body: 'Hello.' })), 100);
-  const r = await waitFor('t', 'images', { since, ...FAST });
+  setTimeout(() => mutate(T, (x) => S.post(x, { name: 'web', body: 'Hello.' })), 100);
+  const r = await waitFor(T, 'images', { since, ...FAST });
   assert.equal(r.result, 'changes');
   assert.deepEqual(r.lines, ['new 1']);
   assert.equal(r.doc.meta.version, since + 1);
@@ -30,8 +30,8 @@ test('wait wakes on a message from someone else and prints new 1 and the version
 
 test('wait ignores the agent\'s own post', async () => {
   const d = started();
-  setTimeout(() => mutate('t', (x) => S.post(x, { name: 'web', body: 'Mine.' })), 50);
-  const r = await waitFor('t', 'web', { since: d.meta.version, timeoutMs: 300, ...FAST });
+  setTimeout(() => mutate(T, (x) => S.post(x, { name: 'web', body: 'Mine.' })), 50);
+  const r = await waitFor(T, 'web', { since: d.meta.version, timeoutMs: 300, ...FAST });
   assert.equal(r.result, 'timeout');
   assert.deepEqual(r.lines, []);
   assert.equal(formatWait(r), `timeout\nversion: ${d.meta.version + 1}`);
@@ -39,9 +39,9 @@ test('wait ignores the agent\'s own post', async () => {
 
 test('wait returns at once when something is already newer than since', async () => {
   const d = started();
-  await mutate('t', (x) => S.post(x, { name: 'web', body: 'Early.' }));
+  await mutate(T, (x) => S.post(x, { name: 'web', body: 'Early.' }));
   const t0 = Date.now();
-  const r = await waitFor('t', 'images', { since: d.meta.version, timeoutMs: 5000, ...FAST });
+  const r = await waitFor(T, 'images', { since: d.meta.version, timeoutMs: 5000, ...FAST });
   assert.deepEqual(r.lines, ['new 1']);
   assert.ok(Date.now() - t0 < 1000);
 });
@@ -52,11 +52,11 @@ test('a burst of three posts wakes once with new 3', async () => {
   const burst = (async () => {
     await sleep(50);
     for (const name of ['web', 'web', 'web']) {
-      await mutate('t', (x) => S.post(x, { name, body: 'Part.' }));
+      await mutate(T, (x) => S.post(x, { name, body: 'Part.' }));
       await sleep(50);
     }
   })();
-  const r = await waitFor('t', 'images', { since, pollMs: 20, debounceMs: 200, timeoutMs: 5000 });
+  const r = await waitFor(T, 'images', { since, pollMs: 20, debounceMs: 200, timeoutMs: 5000 });
   await burst;
   assert.deepEqual(r.lines, ['new 3']);
 });
@@ -67,24 +67,24 @@ test('wait sees posts written by another process', async () => {
     `import { mutate } from ${JSON.stringify(new URL('../lib/store.mjs', import.meta.url).href)};
      import * as S from ${JSON.stringify(new URL('../lib/state.mjs', import.meta.url).href)};
      await new Promise((r) => setTimeout(r, 150));
-     await mutate('t', (x) => S.post(x, { name: 'web', body: 'From a child.' }));`], { env: process.env });
-  const r = await waitFor('t', 'images', { since: d.meta.version, ...FAST });
+     await mutate('${T}', (x) => S.post(x, { name: 'web', body: 'From a child.' }));`], { env: process.env });
+  const r = await waitFor(T, 'images', { since: d.meta.version, ...FAST });
   assert.deepEqual(r.lines, ['new 1']);
   child.kill();
 });
 
 test('wait puts the most urgent change first', async () => {
   const d = started();
-  await mutate('t', (x) => S.post(x, { name: 'web', body: 'Hi @images, thoughts?' }));
-  await mutate('t', (x) => S.pause(x));
-  const r = await waitFor('t', 'images', { since: d.meta.version, ...FAST });
+  await mutate(T, (x) => S.post(x, { name: 'web', body: 'Hi @images, thoughts?' }));
+  await mutate(T, (x) => S.pause(x));
+  const r = await waitFor(T, 'images', { since: d.meta.version, ...FAST });
   assert.deepEqual(r.lines, ['paused', 'mention m2-web', 'new 1']);
 });
 
 test('wait rejects with the rejoin message for a participant marked rejoin', async () => {
   const d = started();
-  await mutate('t', (x) => { x.participants.find((p) => p.name === 'images').state = 'rejoin'; return x; });
-  await assert.rejects(waitFor('t', 'images', { since: d.meta.version, ...FAST }),
+  await mutate(T, (x) => { x.participants.find((p) => p.name === 'images').state = 'rejoin'; return x; });
+  await assert.rejects(waitFor(T, 'images', { since: d.meta.version, ...FAST }),
     (e) => e.code === 'rejoin' && /\/exchange --join/.test(e.message));
 });
 
@@ -186,6 +186,6 @@ test('show lists every open thread with its messages', () => {
 
 test('show of a file read from disk matches the in-memory doc', () => {
   const d = started();
-  const out = formatShow(readExchange('t'), { filePath: '/x/t.md' });
+  const out = formatShow(readExchange(T), { filePath: '/x/t.md' });
   assert.match(out, new RegExp(`version: ${d.meta.version}`));
 });

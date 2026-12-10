@@ -9,10 +9,12 @@ import { makeId, nameFor, readExchange, createExchange, mutate, findForRepo, fil
 
 const fixture = readFileSync(new URL('./fixtures/library2.md', import.meta.url), 'utf8');
 let dir;
+const X = '2026-12-08-app-x1';
+const at = (k) => `2026-12-08-app-${k}`;
 beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'exch-')); process.env.EXCHANGE_DIR = dir; });
 
 // The fixture's second participant (kit) is marked rejoin.
-function seed({ id = 'x1', libraryPath = '/tmp/exchange-fixture/kit', status = 'open', state = 'joined' } = {}) {
+function seed({ id = X, libraryPath = '/tmp/exchange-fixture/kit', status = 'open', state = 'joined' } = {}) {
   const d = parse(fixture);
   d.meta.id = id; d.meta.status = status;
   d.participants[1].path = libraryPath;
@@ -32,25 +34,25 @@ test('nameFor gives shelf-web, and shelf-web-2 when taken', () => {
 
 test('mutate bumps version by 1', async () => {
   seed();
-  const d = await mutate('x1', (x) => x);
+  const d = await mutate(X, (x) => x);
   assert.equal(d.meta.version, 13);
-  assert.equal(readExchange('x1').meta.version, 13);
+  assert.equal(readExchange(X).meta.version, 13);
 });
 
 test('mutate with a stale expectVersion throws stale and leaves the file unchanged', async () => {
   seed();
-  const before = readFileSync(filePath('x1'), 'utf8');
-  await assert.rejects(mutate('x1', (x) => x, { expectVersion: 7 }), { code: 'stale' });
-  assert.equal(readFileSync(filePath('x1'), 'utf8'), before);
+  const before = readFileSync(filePath(X), 'utf8');
+  await assert.rejects(mutate(X, (x) => x, { expectVersion: 7 }), { code: 'stale' });
+  assert.equal(readFileSync(filePath(X), 'utf8'), before);
 });
 
 test('two concurrent mutate calls from separate processes both apply, version +2', async () => {
   seed();
   const helper = new URL('./helpers/mutate-child.mjs', import.meta.url).pathname;
-  const run = (tag) => new Promise((res, rej) => spawn(process.execPath, [helper, 'x1', tag], { env: process.env, stdio: 'inherit' })
+  const run = (tag) => new Promise((res, rej) => spawn(process.execPath, [helper, X, tag], { env: process.env, stdio: 'inherit' })
     .on('exit', (c) => (c === 0 ? res() : rej(new Error(`exit ${c}`)))));
   await Promise.all([run('A'), run('B')]);
-  const d = readExchange('x1');
+  const d = readExchange(X);
   assert.equal(d.meta.version, 14);
   assert.match(d.howItWorks, /A/);
   assert.match(d.howItWorks, /B/);
@@ -68,47 +70,47 @@ test('findForRepo matches the second participant from a subfolder and through a 
     assert.equal(found.length, 1, d);
     assert.equal(found[0].name, 'kit');
     assert.equal(found[0].state, 'joined');
-    assert.equal(found[0].doc.meta.id, 'x1');
+    assert.equal(found[0].doc.meta.id, X);
   }
   assert.ok(realpathSync(link));
 });
 
 test('findForRepo ignores closed exchanges and repos that left, and includes a rejoin', () => {
   const repo = mkdtempSync(join(tmpdir(), 'repo-'));
-  seed({ id: 'a', libraryPath: repo, status: 'closed' });
-  seed({ id: 'b', libraryPath: repo, state: 'left' });
+  seed({ id: at('a'), libraryPath: repo, status: 'closed' });
+  seed({ id: at('b'), libraryPath: repo, state: 'left' });
   assert.deepEqual(findForRepo(repo), []);
-  seed({ id: 'c', libraryPath: repo, state: 'rejoin' });
-  assert.deepEqual(findForRepo(repo).map((f) => [f.doc.meta.id, f.name, f.state]), [['c', 'kit', 'rejoin']]);
+  seed({ id: at('c'), libraryPath: repo, state: 'rejoin' });
+  assert.deepEqual(findForRepo(repo).map((f) => [f.doc.meta.id, f.name, f.state]), [[at('c'), 'kit', 'rejoin']]);
 });
 
 test('mutate on a broken file throws bad_file and does not overwrite it', async () => {
   seed();
-  const broken = readFileSync(filePath('x1'), 'utf8').replace(/Status: open\n$/, '');
-  writeFileSync(filePath('x1'), broken);
-  await assert.rejects(mutate('x1', (x) => x), { code: 'bad_file' });
-  assert.equal(readFileSync(filePath('x1'), 'utf8'), broken);
+  const broken = readFileSync(filePath(X), 'utf8').replace(/Status: open\n$/, '');
+  writeFileSync(filePath(X), broken);
+  await assert.rejects(mutate(X, (x) => x), { code: 'bad_file' });
+  assert.equal(readFileSync(filePath(X), 'utf8'), broken);
 });
 
 test('readExchange of a missing id throws not_found; listExchanges lists open first, closed last', () => {
-  assert.throws(() => readExchange('nope'), { code: 'not_found' });
-  seed({ id: 'c', status: 'closed' });
-  seed({ id: 'o' });
+  assert.throws(() => readExchange(at('nope')), { code: 'not_found' });
+  seed({ id: at('c'), status: 'closed' });
+  seed({ id: at('o') });
   const rows = listExchanges();
-  assert.deepEqual(rows.map((x) => x.id), ['o', 'c']);
+  assert.deepEqual(rows.map((x) => x.id), [at('o'), at('c')]);
   assert.ok(!('waitingOn' in rows[0]));
 });
 
 test('listExchanges shows a v4 file as old with the old_format message', () => {
-  copyFileSync(new URL('./fixtures/v4-peer3.md', import.meta.url), join(dir, 'v4.md'));
+  copyFileSync(new URL('./fixtures/v4-peer3.md', import.meta.url), join(dir, `${at('v4')}.md`));
   const [row] = listExchanges();
-  assert.equal(row.id, 'v4');
+  assert.equal(row.id, at('v4'));
   assert.equal(row.status, 'old');
   assert.match(row.error, /exchange\.mjs migrate/);
 });
 
 test('listExchanges skips the <id>.v4.md backups that migrate keeps', () => {
-  seed({ id: 'm1' });
-  copyFileSync(new URL('./fixtures/v4-peer3.md', import.meta.url), join(dir, 'm1.v4.md'));
-  assert.deepEqual(listExchanges().map((r) => [r.id, r.status]), [['m1', 'open']]);
+  seed({ id: at('m1') });
+  copyFileSync(new URL('./fixtures/v4-peer3.md', import.meta.url), join(dir, `${at('m1')}.v4.md`));
+  assert.deepEqual(listExchanges().map((r) => [r.id, r.status]), [[at('m1'), 'open']]);
 });

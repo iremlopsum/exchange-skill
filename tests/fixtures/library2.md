@@ -2,17 +2,13 @@
 id: 2026-12-08-app-kit-server
 title: kit on the server
 mode: library
+format: 5
 participants: app, kit
 participant app: /tmp/exchange-fixture/app | requester | joined
-participant kit: /tmp/exchange-fixture/kit | library | invited
-status: open
-phase: talk
-block: 1
-round: 1
-max_rounds: 5
-resume_to: null
-handling: null
-version: 0
+participant kit: /tmp/exchange-fixture/kit | library | rejoin
+status: paused
+status_v: 9
+version: 12
 created: 2026-12-08T16:00:00.000Z
 ---
 
@@ -26,14 +22,26 @@ Fixture text for how it works.
 
 ## Reactions
 
-## Block 1
+## Proposals
 
-### b1-r1-app
+- [sent-back] m3-app: needs kit; accepted by kit; by m4-developer
+
+## Messages
+
+### m1-app · 2026-12-08T16:00Z · v1
 
 We want kit behind our Hono API.
 
-## Outcome
+### m2-kit · 2026-12-08T16:10Z · v5
 
-Draft outcome text.
+That works if the adapter takes a plain fetch handler.
 
-Waiting on: kit
+### m3-app [proposal] · 2026-12-08T16:20Z · v7
+
+Mount it with `app.mount('/sync', kit.fetch)`.
+
+### m4-developer [send-back m3-app] (via app-tab) · 2026-12-08T16:30Z · v10
+
+Wait with this until the adapter exists.
+
+Status: paused

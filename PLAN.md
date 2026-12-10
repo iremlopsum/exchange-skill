@@ -1,408 +1,284 @@
-# /exchange Implementation Plan
+# /exchange v5 Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** A global Claude Code skill, `/exchange`, that lets agents in two or more repos negotiate a change or a shared feature through one Markdown file, with a local web page the developer uses to follow along and step in.
+**Goal:** Replace the turn-based exchange (rounds, blocks, Continue gate) with a free conversation where any joined agent posts at any time, and migrate existing v4 exchange files.
 
-**Architecture:** One Markdown file per exchange is the only source of truth. A Node CLI (`exchange.mjs`) holds all file logic: parse/serialize, a pure state machine, and a locked, version-checked writer. Agents and the local web server both go through it. `SKILL.md` tells agents how to use the CLI, and its rules shape what they write.
+**Architecture:** The Markdown file stays the only source of truth. `lib/file.mjs` gets a v5 layout (one `## Messages` section, ids `m<n>-<author>`, a time and version on every message). `lib/state.mjs` is rewritten as pure functions without turns; a new `changesFor()` drives both `wait` and the stale check in `post`. `lib/migrate.mjs` converts v4 files. The CLI, server and page drop rounds and blocks and gain proposals, leave/remove and per-agent threads.
 
-**Tech Stack:** Node 24 (ESM `.mjs`), `node:test`, `node:http`, server-sent events, plain HTML/CSS/JS. **No npm dependencies.**
+**Tech Stack:** Node 24 (ESM `.mjs`), `node:test`, `node:http`, server-sent events, plain HTML/CSS/JS. No npm dependencies.
 
-**Spec:** `~/.claude/skills/exchange/DESIGN.md`. UI reference: `~/.claude/skills/exchange/prototypes/c3-group.html`.
+**Spec:** `~/.claude/skills/exchange/DESIGN.md` (v5, approved 2026-12-10). The v4 plan is in git history.
 
 ## Global Constraints
 
-- Skill root: `~/.claude/skills/exchange/`. Exchanges dir: `~/.claude/exchanges/`, overridable with env `EXCHANGE_DIR` (tests always set it to a temp dir).
+- Repo: `~/.claude/skills/exchange/` (its own git repo). Run tests with `node --test tests/*.test.mjs` from the repo root. Tests set `EXCHANGE_DIR` to a temp dir and never touch `~/.claude/exchanges/`.
 - No npm dependencies. Shebang `#!/usr/bin/env node`.
-- Exchange id: `YYYY-MM-DD-<starter-name>-<topic-slug>`.
-- Participant names: `^[a-z0-9][a-z0-9-]*$`, unique, never `developer`.
-- Last line of every file: `Waiting on: <participant name> | developer | done`.
-- Status: `open | paused | thread | questions | plan | agreed | closed`. Phase: `talk | summary`. Mode: `library | peer`.
-- `max_rounds`: a positive integer or `unlimited`, default `5`.
+- File marker: frontmatter `format: 5`. Last line: `Status: <status>`, equal to frontmatter `status`.
+- Status: `gathering | open | paused | closed`. Mode: `library | peer`. Participant state: `joined | left | rejoin`.
+- Message id: `m<n>-<author>`, `n` counts from 1 across the whole exchange.
+- Message heading: `### <id>[ [<tag>[ <ref>]]][ (via <source>)] · <YYYY-MM-DDTHH:MMZ> · v<version>`.
+- Tags: `proposal`, `accept`, `counter`, `approve`, `send-back`, `ack`, `later`, `re`. All but `proposal` take a ref (a message id).
+- Bodies may not start a line with `## `, `### `, `#### ` or `Status:`.
 - Developer text is stored word for word with its source: `page` or `<name>-tab`.
-- Server binds `127.0.0.1` only, port `4747` (env `EXCHANGE_PORT`).
-- UI tokens: bg `#0E1618`, surface `#142023`, raised `#1B292C`, line `#243438`, text `#D6DBD4`, muted `#90A09D`, faint `#5A6D6A`, developer `#F2E28B`, up `#9ED9B5`, down `#F2A08F`. Participant colors by turn order: `#9CCBEA` / bubble `#13232D`, `#CDB9F2` / `#1D1C2D`, `#F0A8C8` / `#261A23`, then builder-chosen hues. Fonts: Figtree for messages and headings, Lexend for the interface.
-- Commits in this folder use Conventional Commits with a sentence-case subject and no scope (there's no tracker), for example `feat: Add exchange file parser`. The body is up to 5 bullets written from the diff. Never mention Claude or AI.
-- Prose (SKILL.md, How-it-works text, UI copy) is checked with the `writing-prose-like-a-human` skill.
+- `wait` timeout: 30 minutes. Debounce after the first change: 3 seconds (`--debounce` overrides it, tests use 50 ms).
+- Exit codes: 0 ok, 1 error (including `old_format` and `rejoin`), 2 refusal (`bad_state`, `bad_body`, `ambiguous`). There is no `stale` refusal for posts.
+- Context window: every agent read (`post` output and `show --after`) includes the 3 messages before the first new or posted message.
+- Commits: Conventional Commits, sentence-case subject, no scope (no tracker), body of up to 5 bullets from the diff. The format change uses `feat!:`. Never mention Claude or AI.
+- Prose (SKILL.md, How-it-works text, UI copy, error messages) is checked with the `writing-prose-like-a-human` skill. American spelling.
 
 ## Review Focus
 
-1. **Entry body that looks like file structure.** A reply containing a line that starts with `## `, `### `, `#### ` or `Waiting on:` must not corrupt parsing. Writes refuse such bodies with a message that says to use bold text instead. Tests in Task 1 and Task 3.
-2. **Page click and agent post at the same moment.** The lock serializes writes, and a stale `version` is refused, never merged. Test in Task 2.
-3. **Hand-edited or broken file.** Reads fail with an error naming the file and the problem, and nothing gets written back. Test in Task 1.
-4. **Agent text with HTML or script.** It renders as text, and only `http(s)` links survive. Test in Task 7.
-5. **`--join` from a subfolder or through a symlink.** It matches by the realpath of the repo root. Test in Task 2.
+1. **Two agents post at the same moment.** Both posts are accepted (the exchange isn't strictly synchronous). Each `post` prints the 3 messages before the new one plus anything that arrived since the poster's `--since`, so the crossing message is in front of the agent. Test in Task 2 (`posts that cross are both accepted`) and Task 5 (`post prints what crossed`).
+2. **An agent's own writes.** Its own `ask`, `post` or `ack` never wakes its `wait` and never shows up as "arrived since" in its next `post` output. Test in Task 2 (`own writes are not changes`).
+3. **A burst of messages.** Three posts within a second wake a waiting agent once, with `new 3`. Test in Task 4.
+4. **Migrating a v4 file with everything in it.** Several blocks, passes, a summary, a 👎 on an old id, a closed thread, an answered question: after migration every reference points at an existing message, the file parses, and running `migrate` twice changes nothing and never overwrites an existing `.v4.md`. Test in Task 6.
+5. **An agent still running the v4 instructions after migration.** Its next `wait` or `post` exits 1 with a message telling it to ask the developer to run `/exchange --join` in its tab. `--join` clears that. Test in Task 6.
 
 ---
 
-### Task 1: File format, parse and serialize
+### Task 1: v5 file format
 
 **Files:**
-- Create: `lib/file.mjs`, `tests/file.test.mjs`, `tests/fixtures/peer3.md`, `tests/fixtures/library2.md`, `.gitignore` (`node_modules`, `*.lock`)
-- Run once: `git init` in the skill root
+- Modify: `lib/file.mjs` (rewrite `parse`, `serialize`, constants)
+- Modify: `tests/file.test.mjs`, `tests/fixtures/peer3.md`, `tests/fixtures/library2.md` (rewrite to v5)
 
 **Interfaces:**
-- Produces:
-  - `parse(text: string, path?: string) => Doc`, throws `ExchangeError('bad_file', msg)` with `path` in the message
-  - `serialize(doc: Doc) => string`
-  - `class ExchangeError extends Error { code: string }`. Codes used across tasks: `bad_file`, `bad_body`, `not_your_turn`, `stale`, `bad_state`, `not_found`, `ambiguous`.
-  - `assertSafeBody(body: string) => void`, throws `bad_body`
-  - `Doc` shape:
-    ```js
-    { meta: { id, title, mode, status, phase, block, round, max_rounds /* number|'unlimited' */,
-              resume_to, handling, version, created },
-      participants: [{ name, path, role: 'requester'|'library'|'peer', joined: boolean }], // turn order
-      howItWorks: string,
-      questions: [{ id, state: 'open'|'answered', from, block, round, text, answer }],
-      reactions: [{ entry, kind: 'up'|'down', reason, state: 'pending'|'queued'|'handled'|null }],
-      blocks: [{ n, entries: [{ id, author /* name|'developer' */, tag: null|'pass'|'proposal'|'accept'|'summary'|'ack', via, body }] }],
-      threads: [{ entry, agent, messages: [{ author, via, body }], outcome }],
-      outcome: string|null,
-      waitingOn: string /* name | 'developer' | 'done' */ }
-    ```
-- The file layout is exactly "Exchange file format" in DESIGN.md. Frontmatter is flat `key: value`, except `participant <name>: <path> | <role> | joined|invited`.
+- Produces the v5 `Doc` shape every later task uses:
+  ```js
+  {
+    meta: { id, title, mode, format: 5, status, status_v, version, created },
+    participants: [{ name, path, role, state }],            // state: joined | left | rejoin
+    howItWorks: string,
+    questions: [{ id, state, from, after, text, answer }],   // after: message id or null; answer: developer message id or null
+    reactions: [{ entry, kind, state, reason, v }],          // state: null | pending | handled
+    proposals: [{ entry, state, needs: [name], accepted: [name], by }], // state: open | waiting | approved | sent-back | countered; by: closing message id or null
+    messages: [{ id, n, author, tag, ref, via, at, v, body }],
+    threads: [{ entry, agent, outcome, v, messages: [{ author, via, at, v, body }] }],
+  }
+  ```
+- Produces: `parse(text, path) -> Doc`, `serialize(doc) -> string`, `assertSafeBody(body)`, `ExchangeError`, constants `STATUSES`, `MODES`, `ROLES`, `TAGS`, `NAME_RE`, `isV4(text) -> boolean`.
 
-- [ ] **Step 1: Write the failing tests**, using `peer3.md` (3 peers, 3 rounds, a pass, a developer note, an open proposal with one accept, one up and one down reaction, a closed thread) and `library2.md` (requester plus one library, `max_rounds: 5`):
-  - `parse then serialize round-trips both fixtures byte for byte`
-  - `parse keeps participant turn order and roles` → `['bff','web','images']`, all `peer`
-  - `parse reads max_rounds unlimited as the string 'unlimited' and 5 as a number`
-  - `parse throws bad_file naming the path when the Waiting on line is missing`
-  - `parse throws bad_file on an unknown status or a participant name "developer"`
-  - `assertSafeBody rejects lines "### x", "## Outcome", "#### x" and "Waiting on: done", and accepts "**bold**" and "a ### b"`
-- [ ] **Step 2: Run** `node --test tests/file.test.mjs`. Expected: FAIL (module missing).
-- [ ] **Step 3: Implement** `lib/file.mjs` as a line-based parser: `## ` sections, `### ` and `#### ` headings, entry heading `### <id>[ [<tag>]][ (via <source>)]`.
-- [ ] **Step 4: Run** the tests. Expected: PASS.
-- [ ] **Step 5: Commit** `feat: Add exchange file parser and serializer`.
+- [ ] **Step 0: Keep what migration needs from v4.** Before changing anything, copy `lib/file.mjs` to `lib/file-v4.mjs` (its `parse` is all Task 6 uses), copy `tests/fixtures/peer3.md` to `tests/fixtures/v4-peer3.md`, and write `tests/fixtures/v4-full.md` with a short script that drives the current v4 `lib/state.mjs`: two blocks, passes, a summary, a 👎 on `b1-r2-web` handled by an ack, a closed thread, an answered question and an approved plan. Commit these as `test: Keep the v4 parser and fixtures for migration`.
+- [ ] **Step 1: Write the failing tests** in `tests/file.test.mjs`:
+  - `v5 fixtures round-trip`: `serialize(parse(read('peer3.md')))` equals the fixture text, same for `library2.md`.
+  - `message heading carries tag, ref, via, time and version`: parsing `### m4-api [later m3-developer] (via page) · 2026-12-10T09:33Z · v6` gives `{ id: 'm4-api', n: 4, author: 'api', tag: 'later', ref: 'm3-developer', via: 'page', at: '2026-12-10T09:33Z', v: 6 }`.
+  - `a tag that needs a ref without one fails`, and `an unknown tag fails`, both with code `bad_file`.
+  - `the Status line must match frontmatter status`: a file with `status: open` and last line `Status: paused` fails with `bad_file`.
+  - `a v4 file is detected`: `isV4` is true for `tests/fixtures/v4-peer3.md`, and `parse` of it throws code `old_format` with a message containing `exchange.mjs migrate`.
+  - `assertSafeBody refuses a line starting with Status:` (code `bad_body`), plus the existing heading cases.
+  - Keep the existing broken-file tests, adapted to v5 text.
+- [ ] **Step 2: Run** `node --test tests/file.test.mjs`. Expected: FAIL.
+- [ ] **Step 3: Rewrite `lib/file.mjs`.** Sections in this order: `## How it works`, `## Questions for the developer`, `## Reactions`, `## Proposals`, `## Messages`, then one `## Thread <entry> (<agent>)` per thread. Line formats:
+  - question: `- [open|answered] q1 (api, after m12-api): text → m15-developer` (`after none` when there were no messages)
+  - reaction: `- m9-ui: down pending "reason" · v12`
+  - proposal: `- [waiting] m14-api: needs ui, ops; accepted by ui, ops` and, when closed, `; by m16-developer`
+  - thread header line `Outcome: …` and `· v<n>` on the `## Thread` heading; thread messages `#### <author>[ (via <source>)] · <time> · v<n>`
+  - frontmatter keys in order: `id, title, mode, format, participants, participant <name>, status, status_v, version, created`.
+  - `isV4(text)`: frontmatter has no `format:` line, or the last line starts with `Waiting on:`.
+- [ ] **Step 4: Run** `node --test tests/file.test.mjs`. Expected: PASS.
+- [ ] **Step 5: Commit** `feat!: Switch the exchange file to the v5 message layout`.
 
-### Task 2: Store (paths, lock, versioned writes, find)
+### Task 2: State machine: talk, questions, pause, leave
 
 **Files:**
-- Create: `lib/store.mjs`, `tests/store.test.mjs`
+- Rewrite: `lib/state.mjs` (this task: everything except reactions, threads and proposals)
+- Delete: `tests/state-turns.test.mjs`. Create: `tests/state-talk.test.mjs`
+- Modify: `tests/helpers/docs.mjs` (same helpers `peers()`, `pair()`, `joinAll()`, on v5 docs)
 
 **Interfaces:**
-- Consumes: Task 1
-- Produces:
-  - `exchangesDir() => string` (env `EXCHANGE_DIR` or `~/.claude/exchanges`, created if missing)
-  - `filePath(id) => string`
-  - `makeId({ starter: string, title: string, now: Date }) => string`
-  - `nameFor(repoPath: string, taken: string[]) => string`: folder basename, lowercased, non-matching characters turned into `-`, `-2` appended on collision
-  - `readExchange(id) => Doc`, throws `not_found`
-  - `createExchange(doc) => string` (path), throws `bad_state` if the id exists
-  - `mutate(id, fn: (doc) => Doc, { expectVersion?: number }) => Doc`: lock, read, throw `stale` if `expectVersion !== meta.version`, apply `fn`, `version += 1`, write to a temp file and rename, unlock
-  - `listExchanges() => [{ id, title, mode, status, waitingOn, participants, mtime }]`, open first, then by mtime descending
-  - `findForRepo(dir: string) => { doc, name }[]`: repo root of `dir` (`git rev-parse --show-toplevel`, else `dir`). Matches participants by realpath, skipping `agreed` and `closed` exchanges.
-- Lock: `mkdir <id>.lock`. Retry every 50 ms for up to 5 s, then throw `bad_state('locked')`. A lock older than 30 s is removed.
+- Consumes: the Doc shape from Task 1.
+- Produces (all pure, each takes `now = new Date()` where it writes a time; a written item's `v` is `doc.meta.version + 1`):
+  - `newDoc({ id, title, mode, starter: { name, path }, body, now }) -> Doc` (status `gathering`, opening message `m1-<starter>`)
+  - `join(doc, { name, path }) -> Doc` (same path again: a `left` or `rejoin` participant becomes `joined`; otherwise unchanged)
+  - `leave(doc, { name }) -> Doc`, `remove(doc, { name }) -> Doc` (both set `left`, then call `settleProposals`)
+  - `begin(doc) -> Doc`
+  - `post(doc, { name, body, tag = null, ref = null, now }) -> Doc`
+  - `contextFor(doc, { name, since, around }) -> { before: Message[], crossed: Message[] }`: `before` is the 3 messages before `around` (a message id); `crossed` is every message by someone else with `v > since`, excluding `around`
+  - `note(doc, { text, via, now }) -> Doc`, `ask(doc, { from, text })`, `answer(doc, { qid, text, via, now })`
+  - `pause(doc)`, `resume(doc)`, `close(doc)`
+  - `changesFor(doc, name, since) -> string[]`, ordered most urgent first, each `"<kind>"` or `"<kind> <ref>"`
+  - `settleProposals(doc)` (mutates the clone; defined here as a no-op stub, filled in Task 3)
+  - `lastMessage(doc) -> id | null`
 
-- [ ] **Step 1: Write the failing tests** (each sets `EXCHANGE_DIR` to a fresh temp dir):
-  - `makeId gives 2026-12-08-bff-cover-images for starter bff, title "Cover images" on 2026-12-08`
-  - `nameFor gives shelf-web, and shelf-web-2 when taken`
-  - `mutate bumps version by 1`
-  - `mutate with a stale expectVersion throws stale and leaves the file unchanged`
-  - `two concurrent mutate calls from separate processes both apply, version +2`
-  - `findForRepo matches the second participant from a subfolder and through a symlink`
-  - `findForRepo ignores closed and agreed exchanges`
-  - `mutate on a broken file throws bad_file and does not overwrite it`
-- [ ] **Step 2: Run** `node --test tests/store.test.mjs`. Expected: FAIL.
-- [ ] **Step 3: Implement** `lib/store.mjs`.
-- [ ] **Step 4: Run** the tests. Expected: PASS.
-- [ ] **Step 5: Commit** `feat: Add locked versioned exchange store`.
+- [ ] **Step 1: Write the failing tests** in `tests/state-talk.test.mjs`:
+  - `any joined agent can post in any order`: after `begin`, `images`, `images`, `bff`, `web` all post; ids are `m2-images`, `m3-images`, `m4-bff`, `m5-web`.
+  - `post is refused while gathering, paused or closed` (code `bad_state`), and for a `left` participant.
+  - `post by a participant marked rejoin is refused with code rejoin` and a message containing `/exchange --join`; `join` from the same path sets it back to `joined`.
+  - `posts that cross are both accepted`: web reads at version v, bff posts, web posts. Both messages exist; `contextFor(doc, { name: 'web', since: v, around: <web's id> }).crossed` is bff's message.
+  - `contextFor returns the 3 messages before`: with 6 messages, `before` for `m6` is `m3`, `m4`, `m5`; with 2 messages, `before` for `m2` is `m1`.
+  - `own writes are not changes`: web asks a question and posts, then posts again; `crossed` since a version before both is empty, and `changesFor(doc, 'web', v)` is empty.
+  - `a developer note that crossed shows in crossed`.
+  - `changesFor orders by urgency`: with a pause, a 👎-free mention and two messages since `v`, the result is `['paused', 'mention m5-bff', 'new 2']`.
+  - `changesFor reports open after begin and resume, and closed after close`.
+  - `answer stores the developer text word for word and names the note`: the question line's `answer` is the new `m<n>-developer` id and that message body equals the input exactly.
+  - `pause then resume restores open; notes and answers work while paused`.
+  - `remove marks a participant left and join from the same path rejoins it`.
+- [ ] **Step 2: Run** `node --test tests/state-talk.test.mjs`. Expected: FAIL.
+- [ ] **Step 3: Implement** the functions above in `lib/state.mjs`. `post` validates the tag/ref pair (`ref` must name an existing message; `proposal` takes no ref), appends the message, then calls `settleProposals`. It never refuses because of newer changes. `changesFor` kinds and order: `closed`, `paused`, `open`, `thread-reply <entry>`, `handle-reaction <entry>`, `mention <id>` (body contains `@<name>` as a word), `approved <p>`, `sent-back <p>`, `approve-wait <p>`, `accept-or-counter <p>`, `new <count>` (count of messages by others since). Status kinds come from `meta.status_v > since`. Items written by `name` are skipped.
+- [ ] **Step 4: Run** `node --test tests/state-talk.test.mjs`. Expected: PASS.
+- [ ] **Step 5: Commit** `feat!: Replace turns with free posting in the exchange state machine`.
 
-### Task 3: State machine, turns, proposals, blocks
-
-**Files:**
-- Create: `lib/state.mjs`, `lib/how-it-works.mjs`, `tests/state-turns.test.mjs`
-
-**Interfaces:**
-- Consumes: Task 1
-- Produces pure functions `(doc, args) => newDoc`. None of them touch the disk.
-  - `newDoc({ id, title, mode, starter: { name, path }, others: [{ name, path }], body, maxRounds = 5, now })`: roles from the mode (library mode: the starter is `requester` and the others are `library`; peer mode: all `peer`). The starter is joined and the others invited. First entry `b1-r1-<starter>`, turn to the next participant, `version: 0`, `howItWorks` = `HOW_IT_WORKS[mode]` from `lib/how-it-works.mjs`.
-  - `join(doc, { name })`: sets `joined: true`. Allowed in any status.
-  - `post(doc, { name, body, tag = null })`, tag one of `null|'pass'|'proposal'|'accept'|'summary'`
-  - `setRounds(doc, { maxRounds })`
-  - `ask(doc, { from, text })`, `answer(doc, { qid, text, via })`, `close(doc)`
-  - `openQuestions(doc)`, `openProposal(doc) => { entry, accepted: string[] } | null`, `nextName(doc, name) => string`
-- Rules `post` enforces (throws `not_your_turn`, `bad_state` or `bad_body`):
-  - `status === 'open'`, `waitingOn === name`, `handling === null`, participant joined.
-  - **talk phase:**
-    - Append `b{block}-r{round}-{name}`, then pass the turn with `nextName`. After the last participant in order, the round ends.
-    - When a round ends: if every entry of that round is a `pass`, or `max_rounds` is a number and `round >= max_rounds`, set phase `summary` and give the turn to the first participant. Otherwise `round += 1`.
-    - tag `summary` in the talk phase ends the block early: phase `summary`, and this entry counts as that participant's summary. The turn goes to the next participant who still needs a summary.
-    - tag `proposal`: opens a proposal and replaces any open one.
-    - tag `accept`: only while a proposal from someone else is open. Once every participant other than the proposer has accepted, `outcome` = the proposal body, then: no open questions → `status: 'plan'`; otherwise `status: 'questions'`. Either way, `waitingOn: 'developer'`.
-    - tag `null` (a reply) while a proposal is open: the proposal closes as countered.
-    - tag `pass`: the body may be empty.
-  - **summary phase:** the tag must be `summary`. Each participant writes one, in turn order. After the last one: `status: 'questions'`, `waitingOn: 'developer'`.
-- `setRounds`: if the new number is at or below the current round, the block ends when the current round ends.
-
-- [ ] **Step 1: Write the failing tests**:
-  - `three peers: turn goes bff, web, images, then round 2 starts with bff`
-  - `a block of 5 rounds with two participants ends in summary, then questions waiting on developer`
-  - `max_rounds unlimited: round 6 starts normally`
-  - `a full round of passes ends the block`
-  - `summary tag in talk phase ends the block early and counts as that summary`
-  - `proposal accepted by both others gives status plan with outcome = proposal body`
-  - `a reply instead of accept closes the proposal; a later accept throws bad_state`
-  - `accept with an open question gives status questions`
-  - `post out of turn throws not_your_turn; post by an invited participant throws bad_state`
-  - `post with a body containing "### x" throws bad_body`
-  - `setRounds to 2 during round 3 ends the block after round 3`
-  - `library mode: starter is requester, others are library`
-- [ ] **Step 2: Run** `node --test tests/state-turns.test.mjs`. Expected: FAIL.
-- [ ] **Step 3: Implement** `lib/state.mjs`. Write `HOW_IT_WORKS.library` and `HOW_IT_WORKS.peer` from the DESIGN.md "Participants and modes" table and "Rules for agents", at most 12 lines each.
-- [ ] **Step 4: Run** the tests. Expected: PASS.
-- [ ] **Step 5: Commit** `feat: Add turn-taking state machine`.
-
-### Task 4: State machine, interruptions
+### Task 3: State machine: proposals, reactions, threads
 
 **Files:**
 - Modify: `lib/state.mjs`
-- Create: `tests/state-interrupts.test.mjs`
+- Rewrite: `tests/state-interrupts.test.mjs`. Create: `tests/state-proposals.test.mjs`
 
 **Interfaces:**
-- Consumes: Task 3
+- Consumes: Task 2's functions.
 - Produces:
-  - `note(doc, { text, via })`: appends `b{block}-n{k}-developer`. Allowed in every status except `agreed` and `closed`. The turn doesn't change.
-  - `pause(doc)`: only from `open`. Sets `resume_to = waitingOn`, `status: 'paused'`, waits on the developer.
-  - `resume(doc)`. From `paused`: restore the turn, then `drainQueue`. From `questions`: start a new block (`block += 1`, `round = 1`, phase `talk`, `status: 'open'`, turn to the starter, `outcome = null`).
-  - `react(doc, { entry, kind, reason, via })`. Refuses developer entries and unknown ids. `up` is recorded with state null. `down`:
-    - if `status === 'open'` and `handling === null`: set `resume_to` (if null) to `waitingOn`, set `handling = entry`, state `pending`, and wait on the entry's author
-    - otherwise: state `queued`
-  - `unreact(doc, { entry })`: removes an `up`, or a `down` that is still queued
-  - `ack(doc, { name, body })`: requires `handling` to be an entry by `name` and `waitingOn === name`. Appends `b{block}-a{k}-{name}` tagged `ack`, marks the reaction handled, then `drainQueue`.
-  - `openThread(doc, { name, entry, body })`. Two cases:
-    - answering the pending 👎 on `name`'s entry: mark it handled
-    - agent-started: requires `status: 'open'` and `waitingOn === name`, and sets `resume_to = name`
+  - `post` with tag `proposal` creates a `proposals` row `{ state: 'open', needs: <joined participants except the author>, accepted: [] }`; `accept <p>` adds to `accepted`; `counter <p>` sets `countered`, `by` = the counter's id.
+  - `settleProposals(doc)`: an `open` proposal whose `needs` minus `left` participants are all in `accepted` becomes `waiting`.
+  - `approve(doc, { entry, via, now })`, `sendBack(doc, { entry, text, via, now })`: allowed on `open` or `waiting`; each appends a developer message tagged `approve <p>` / `send-back <p>` and sets `state` and `by`. The exchange stays `open`.
+  - `react(doc, { entry, kind, reason, via })`, `unreact(doc, { entry })`
+  - `ack(doc, { name, entry, body, now })` (message tagged `ack <entry>`, reaction becomes `handled`)
+  - `openThread(doc, { name, entry, body, now })`, `threadReply(doc, { agent, author, body, via, now })`, `closeThread(doc, { agent, outcome, text, via, now })` (`outcome`: `keep` | `yield`)
 
-    Either way: add a thread `{ entry, agent: name }` whose first message is the body, `status: 'thread'`, wait on the developer.
-  - `threadReply(doc, { author, body, via })`: on the open thread, the developer passes the turn to the agent and the agent passes it back to the developer
-  - `closeThread(doc, { outcome: 'keep'|'yield', text, via })`: thread outcome `"Kept the developer's call."` or `"The agent was right."`, plus the text in quotes if given. Appends a developer note with the same text, `status: 'open'`, `handling = null`, then `drainQueue`.
-  - `approve(doc)`: from `plan` to `status: 'agreed'`, `waitingOn: 'done'`
-  - `sendBack(doc, { text, via })`: from `plan`. Adds a note, then starts a new block as `resume` does from `questions`.
-  - internal `drainQueue(doc)`: if a queued `down` exists, make the first one pending, set `handling`, and wait on its author. Otherwise wait on `resume_to` and set `resume_to = null`.
+- [ ] **Step 1: Write the failing tests.** In `tests/state-proposals.test.mjs`:
+  - `a proposal waits for the developer once every needed participant accepts` (three peers; after two accepts, `waiting`; status stays `open`).
+  - `a plain message does not counter a proposal; counter does`.
+  - `the developer can approve a proposal nobody accepted yet`.
+  - `send back records the developer text and closes the proposal; the exchange stays open`.
+  - `a participant who joined after the proposal is not needed`, and `leaving completes the acceptances` (bff proposes, web accepts, images leaves → `waiting`).
+  - `several proposals can be open at once`.
+  - `you can't accept your own proposal or accept twice` (code `bad_state`).
+  - `changesFor gives accept-or-counter to needed agents and approved to everyone`.
 
-- [ ] **Step 1: Write the failing tests**:
-  - `pause then resume returns the turn to who had it`
-  - `down on images's entry while waiting on bff hands the turn to images; ack returns it to bff`
-  - `post by bff while a down is pending throws`
-  - `downs on entries by web and images back to back: the second is queued and handled after the first ack, then the turn returns to the original resume_to`
-  - `a down while paused is queued and becomes pending on resume`
-  - `a down on an entry from an earlier block is handled the same way`
-  - `openThread on a pending down gives status thread; threadReply alternates; closeThread keep appends a developer note and restores the turn`
-  - `an agent-started thread on its own turn returns the turn to that agent when closed`
-  - `react on a developer note throws bad_state`
-  - `approve from plan gives agreed and done; sendBack starts block 2 with the note as b2-n1-developer and the turn on the starter`
-  - `resume from questions starts a new block with the starter`
-  - `note while open does not change waitingOn`
-- [ ] **Step 2: Run** `node --test tests/state-interrupts.test.mjs`. Expected: FAIL.
-- [ ] **Step 3: Implement** in `lib/state.mjs`.
-- [ ] **Step 4: Run** `node --test`. Expected: all PASS.
-- [ ] **Step 5: Commit** `feat: Add pause, reactions, threads and plan approval`.
+  In `tests/state-interrupts.test.mjs`:
+  - `a 👎 sets the reaction pending and gives handle-reaction to its author only`.
+  - `two 👎 on one author are both pending at once`.
+  - `ack handles the 👎 and refuses when there is none`.
+  - `a thread doesn't pause the exchange; other agents can still post`.
+  - `one open thread per agent; a second agent can open its own`.
+  - `closing a thread stores the outcome word for word as a developer note and marks the 👎 handled`.
+  - `threadReply from the developer gives thread-reply to that agent only`.
+- [ ] **Step 2: Run** `node --test tests/state-proposals.test.mjs tests/state-interrupts.test.mjs`. Expected: FAIL.
+- [ ] **Step 3: Implement** the functions above.
+- [ ] **Step 4: Run** the same command. Expected: PASS.
+- [ ] **Step 5: Commit** `feat: Add proposals, reactions and threads to free posting`.
 
-### Task 5: CLI and wait
+### Task 4: wait and show
 
 **Files:**
-- Create: `exchange.mjs` (executable), `lib/wait.mjs`, `tests/cli.test.mjs`
+- Rewrite: `lib/wait.mjs`
+- Modify: `exchange.mjs` (`plain()` and `summary()` used by `show`)
+- Rewrite: `tests/tokens.test.mjs`
 
 **Interfaces:**
-- Consumes: Tasks 2–4
-- Exit codes: 0 = ok, 2 = refused (`not_your_turn`, `stale`, `bad_state`, `bad_body`; stderr says what to do next, for example "re-read with show and write again"), 1 = other error. Bodies come from `--body-file <path>` or stdin. Argument parsing uses `node:util` `parseArgs`.
+- Consumes: `changesFor`, `lastMessage` (Task 2).
+- Produces: `waitFor(id, name, { since, timeoutMs = 1_800_000, pollMs = 2000, debounceMs = 3000 }) -> { result: 'changes' | 'timeout', lines: string[], doc }`. Throws `ExchangeError` `rejoin` when `name`'s participant state is `rejoin`, and passes `not_found`, `bad_file` and `old_format` through.
+- CLI output of `wait`: the `lines`, one per line, then `version: <n>`. On timeout, `timeout` then `version: <n>`.
+- `show <id> [--after <message>]` prints, in this order: `file`, `title`, `mode`/`status`, `version`; participants with state and last message time; open questions; proposals that are open or waiting with who accepted; pending 👎; open threads with their messages; then, under `context (already seen):`, the 3 messages before the first new one, then under `new:` the messages after `--after`, all in file form; then `last message: <id>`.
 
-  | Subcommand | Does |
-  |---|---|
-  | `start --title T --mode M --starter P [--name N] --with P[=name] … [--rounds R]` (body) | `nameFor`, `makeId`, `newDoc`, `createExchange`, then `ensureServer` unless `EXCHANGE_NO_SERVE=1`. Prints `id`, `file`, `url`, and one `join <name>: /exchange --join[ <id>]` line per other participant. |
-  | `find [--dir D]` | `findForRepo`. Prints `<id> <name>` per line, or `none`. |
-  | `join <id> --as N` | `join` |
-  | `list` / `show <id> [--json]` | `show` prints file, mode, status, waitingOn, version, round and limit, open questions, open proposal, pending 👎 |
-  | `post <id> --as N --version V [--tag pass\|proposal\|accept\|summary]` (body) | `mutate(… post …, { expectVersion: V })` |
-  | `ask <id> --from N\|developer --text T` / `answer <id> --qid Q --text T --via S` | |
-  | `note <id> --text T --via S` / `pause <id>` / `continue <id>` / `rounds <id> --max R` / `close <id>` | `continue` maps to `resume` |
-  | `react <id> --entry E --kind up\|down [--reason T] --via S` | |
-  | `ack <id> --as N --version V` (body) / `thread <id> --as N --entry E --version V` (body) | |
-  | `reply <id> --as N\|developer [--via S]` (body) / `keep <id> [--text T] --via S` / `yield <id> [--text T] --via S` | |
-  | `approve <id>` / `sendback <id> --text T --via S` | |
-  | `wait <id> --as N [--timeout S=1800]` | `waitFor` |
-  | `serve [--foreground]` | Task 6 |
-
-- `waitFor(id, name, { timeoutMs, pollMs = 2000 }) => Promise<'turn'|'done'|'timeout'>`. On `turn`, it prints what is expected: `reply`, `summary`, `accept-or-counter <entry>`, `handle-reaction <entry>`, or `thread-reply <entry>`.
-
-- [ ] **Step 1: Write the failing tests** (spawn `node exchange.mjs` with a temp `EXCHANGE_DIR` and `EXCHANGE_NO_SERVE=1`):
-  - `start with two --with prints the id, file and two join lines, and creates the file`
-  - `find from a subfolder of a participant repo prints "<id> <name>"`
-  - `post with the wrong --as exits 2 with "not your turn"`
-  - `post with a stale --version exits 2 with "re-read"`
-  - `wait exits with "turn reply" once the previous participant posts`
-  - `wait --timeout 1 exits with timeout`
-  - `wait prints "handle-reaction b1-r1-web" after a react down on web's entry`
-  - `wait prints "accept-or-counter b1-r3-bff" when a proposal from bff is open`
-- [ ] **Step 2: Run** `node --test tests/cli.test.mjs`. Expected: FAIL.
-- [ ] **Step 3: Implement** `exchange.mjs` and `lib/wait.mjs`.
-- [ ] **Step 4: Run** `node --test`. Expected: all PASS.
-- [ ] **Step 5: Commit** `feat: Add exchange CLI and wait command`.
-
-### Task 6: Local server
-
-**Files:**
-- Create: `lib/server.mjs`, `tests/server.test.mjs`
-
-**Interfaces:**
-- Consumes: Tasks 2–4
-- Produces:
-  - `startServer({ port, host = '127.0.0.1', uiDir }) => Promise<http.Server>`
-  - `ensureServer() => Promise<'started'|'running'>`: `GET /health` first. If nothing answers, spawn `exchange.mjs serve --foreground` detached. If the port answers but not with `{ app: 'exchange' }`, throw `bad_state('port 4747 is used by another program; set EXCHANGE_PORT')`.
-- Routes:
-  - `GET /health` returns `{ app: 'exchange' }`
-  - `GET /` serves `ui/index.html`, `GET /x/:id` serves `ui/exchange.html`, `GET /ui/*` serves static files from `uiDir` with no path traversal
-  - `GET /api/exchanges` returns `listExchanges()`
-  - `GET /api/x/:id` returns the `Doc` as JSON
-  - `GET /api/x/:id/events` is an SSE stream that sends `event: change` with `{ version }` whenever the version changes (1 s poll)
-  - `POST /api/x/:id/action` takes JSON `{ action, ...args }`. `action` is one of `note, pause, continue, rounds, answer, react, unreact, reply, keep, yield, approve, sendback, close`, with `via: 'page'` forced and `author: 'developer'` for `reply`. Response: `{ ok: true, doc }`, or `{ ok: false, code, message }` with status 409 for refusals.
-- Security: refuse with 403 any request whose `Host` isn't `127.0.0.1:<port>` or `localhost:<port>`. Refuse POSTs unless `Content-Type: application/json` and `Origin` is absent or the same origin.
-
-- [ ] **Step 1: Write the failing tests** (server on port 0):
-  - `GET /health returns app exchange`
-  - `POST note appends a developer note via page`
-  - `POST react down returns a doc with handling set`
-  - `POST rounds with max "unlimited" sets max_rounds`
-  - `POST approve while open returns 409 bad_state`
-  - `POST with Origin http://evil.example returns 403`
-  - `a request with Host evil.example:4747 returns 403`
-  - `GET /ui/../lib/store.mjs returns 404`
-  - `the events stream emits change after a CLI post`
-- [ ] **Step 2: Run** `node --test tests/server.test.mjs`. Expected: FAIL.
-- [ ] **Step 3: Implement** `lib/server.mjs` and wire `serve` and `ensureServer` into `exchange.mjs`.
-- [ ] **Step 4: Run** `node --test`. Expected: all PASS.
-- [ ] **Step 5: Commit** `feat: Add local exchange server`.
-
-### Task 7: The page
-
-**Files:**
-- Create: `ui/markdown.js`, `ui/exchange.html`, `ui/index.html`, `ui/app.css`, `ui/app.js`, `ui/list.js`, `tests/markdown.test.mjs`
-
-**Interfaces:**
-- Consumes: Task 6 routes
-- Produces: `ui/markdown.js` exports `render(md: string, participants: string[]) => string`, an ES module imported by both the browser and the node tests. It escapes everything first, then adds back paragraphs, `**bold**`, `*italic*`, inline code, fenced code, `-`/`1.` lists, `[text](http(s) url)` links, and `@name` mentions for known participants (`<span class="mention" data-p="<index>">`).
-- `exchange.html` + `app.css` + `app.js` port `prototypes/c3-group.html`, keeping its layout, tokens (Global Constraints) and components:
-  - the starter on the right, everyone else on the left, with avatars and colors by turn order
-  - participant pills in turn order, with the current turn outlined and invited participants marked
-  - pass entries as a one-line note
-  - developer notes centered
-  - round dividers labeled `Round M`, or `Block N, round M` once `block > 1`
-  - status bar: mode, whose turn, round and limit (`no round limit` when unlimited)
-  - side panel: rounds, the open proposal with each participant's state (proposed, accepted, waiting), open questions, reaction counts
-  - 👍/👎 with an optional reason
-  - thread pane in the agent's color, with Send, **Keep my call** and **You're right, continue**
-  - **Approve plan** and **Send back** bar when `status: plan`; outcome panel when there is an outcome
-  - command line: plain note, `/pause`, `/continue`, `/answer [qid] <text>` (first open question by default), `/rounds <n|unlimited>`
-
-  All state comes from `GET /api/x/:id`, the page re-renders on SSE `change`, and every action is a `POST …/action`. A 409 shows its message inline above the command line. With exactly two participants, the same layout applies: the starter on the right, the other on the left.
-- `index.html` + `list.js`: the exchanges list in the same visual language. Each row shows the title, mode, participants, status and whose turn it is, and links to `/x/:id`. Empty state: "No exchanges yet. Start one with `/exchange --first` in a project tab."
-
-- [ ] **Step 1: Write the failing tests**:
-  - `render escapes <script>alert(1)</script> to text`
-  - `render drops javascript: links and keeps https links`
-  - `render handles inline code, bold and a fenced block`
-  - `render marks @images as a mention when images is a participant, and leaves @someone alone`
-- [ ] **Step 2: Run** `node --test tests/markdown.test.mjs`. Expected: FAIL.
-- [ ] **Step 3: Implement** `ui/markdown.js`. Run the tests. Expected: PASS.
-- [ ] **Step 4: Build the page and the list.** Then verify by hand:
-  - Seed `tests/fixtures/peer3.md` and `library2.md` into a temp `EXCHANGE_DIR` and run `node exchange.mjs serve --foreground`.
-  - Screenshot `/x/<id>` for both, and `/`, at 1440 and 600 px with headless Chrome. Compare against `prototypes/c3-group.html`.
-  - Click 👎 on web's entry and confirm the status bar reads "Waiting on web".
-  - Run `node exchange.mjs thread … --as web` and confirm the thread pane opens within 2 s.
-- [ ] **Step 5: Commit** `feat: Add exchange web page`.
-
-### Task 8: SKILL.md, permissions, end-to-end run
-
-**Files:**
-- Create: `SKILL.md`, `tests/e2e.test.mjs`
-- Modify: `~/.claude/settings.json`. Add to `permissions.allow`: `Bash(~/.claude/skills/exchange/exchange.mjs:*)`, `Bash(node ~/.claude/skills/exchange/exchange.mjs:*)`, `Read(~/.claude/exchanges/**)`, `Read(~/.claude/skills/exchange/**)`. Read the file first and merge; never overwrite.
-
-**Interfaces:**
-- Consumes: the CLI (Task 5)
-- `SKILL.md` frontmatter: `name: exchange`; `description:` "Use when work in one repo depends on another repo the developer owns (one of their libraries, or another service in the same product) and the agents in each repo should agree on a plan through a shared file instead of changing each other's code. Invoked as /exchange --first, --join, --pause, --developer, --continue, --rounds, --close."
-- Body sections, in this order:
-  1. **Which command did I get:** a table of flags and the CLI calls they make.
-  2. **--first:** get the mode and the other repos (ask once if missing), read the other repos, write the opening entry per the mode table, run `start`, and show the developer the file path, the URL and the join lines.
-  3. **--join:** run `find`. One match: `join`. Several: ask. None: stop. Then read what you guard per your role before your first reply.
-  4. **The loop, mandatory for every role:**
-     - Right after any action, start `wait` in the background without asking.
-     - On `turn`, do what `wait` printed: re-read with `show`, write, then `post --version`.
-     - On exit code 2, re-read and redo. On `timeout`, start `wait` again.
-     - Stall thresholds: about 2 h waiting on another agent, about 24 h waiting on the developer. Past either, tell the developer and stop.
-  5. **What to post:** reply, pass, propose, accept or counter, or end the block early with a summary when the exchange is going in circles.
-  6. **Handling a 👎:** agree with `ack`, disagree with `thread`.
-  7. **Pushing back on a developer decision:** `thread --entry <id>`, only on your own turn.
-  8. **Questions:** what goes to the developer per your role. Any question you ask the developer in your tab goes in with `ask`, and their answer with `answer --via <name>-tab`, word for word.
-  9. **Developer messages in your tab:** save them word for word with `note`, `reply`, `keep`, `yield` or `answer`, using `--via <name>-tab`. Never paraphrase.
-  10. **End states:** what to tell the developer for `plan`, `questions`, `agreed` and `closed`. On `agreed`, offer to plan your own part and do nothing else.
-  11. **Rules:** DESIGN.md "Rules for agents", in substance. Include: never write the exchange file with Edit or Write, only through the CLI.
-
-- [ ] **Step 1: Write the failing test** `tests/e2e.test.mjs`: `three scripted peers run two rounds, one proposes, the others accept, the developer approves`. It drives the CLI only, with a background `wait` per participant, and asserts the final status is `agreed`, `waitingOn` is `done`, and the outcome equals the proposal body.
-- [ ] **Step 2: Run** `node --test tests/e2e.test.mjs`. Expected: PASS if Tasks 1–6 are right. If it fails, fix the owning task's code, not the test.
-- [ ] **Step 3: Write `SKILL.md`** per the outline. Check it against the `superpowers:writing-skills` guidance (the description says when to use it, and the loop is mandatory, not offered) and the `writing-prose-like-a-human` skill.
-- [ ] **Step 4: Merge the permission rules** into `~/.claude/settings.json`. Check: `node -e "JSON.parse(require('fs').readFileSync(process.env.HOME+'/.claude/settings.json'))"` prints no error.
-- [ ] **Step 5: Live check with the developer:**
-  - **Two tabs, library mode:** `/exchange --first --mode library --with <library>` and `/exchange --join`.
-  - **Three tabs, peer mode.**
-
-  In both, at least one round runs with no prompting while the page updates live.
-- [ ] **Step 6: Commit** `feat: Add exchange skill instructions and end-to-end test`.
-
----
-
-## Addendum (v4): join with your own path, start when everyone is in
-
-Spec: DESIGN.md v4 ("Starting and joining", Commands). Same Global Constraints. The status list gains `gathering`.
-
-### Task 9: Gathering, self-joining and start
-
-**Files:**
-- Modify: `lib/file.mjs` (status `gathering`), `lib/state.mjs`, `lib/store.mjs`, `exchange.mjs`, `lib/server.mjs`, `ui/app.js`, `ui/app.css`, `SKILL.md`
-- Modify tests: `tests/helpers/docs.mjs` and `tests/helpers/cli.mjs` build exchanges through create → join → begin; `tests/cli.test.mjs` and `tests/e2e.test.mjs` drop `--with`
-- Create: `tests/joining.test.mjs`
-
-**Interfaces:**
-- `newDoc({ id, title, mode, starter: { name, path }, body, maxRounds, now })`: no `others`. Participants = [starter], `status: 'gathering'`, `waitingOn: 'developer'`.
-- `join(doc, { name, path }) => doc`: appends `{ name, path, role: mode === 'peer' ? 'peer' : 'library', joined: true }`. Same path already present → returns the doc unchanged. A taken name with a different path → `bad_state` (the store picks a free name first).
-- `begin(doc) => doc`: only from `gathering`, needs ≥ 2 participants. `status: 'open'`, `waitingOn` = participants[1].name.
-- Store: `findGathering() => Doc[]` (status `gathering`). `findForRepo` unchanged.
-- CLI: `start` loses `--with` and prints `join: /exchange --join <id>`. `join [<id>] [--name N] [--dir D]` resolves the repo root, picks the exchange (rejoin, then id, then the only gathering one; several → exit 2 listing them), picks a free name with `nameFor`, and prints `id`, `name`, `version`. New `begin <id>`.
-- Server: action `begin`.
-- Page: a gathering banner with the joined participants, the join line and a Start button (disabled under two); participant paths in the side panel.
-- SKILL.md: `--first` without `--with`; `--join` registers itself; `--start` maps to `X begin`, run only on the developer's say-so.
-
-- [ ] **Step 1: Write the failing tests** in `tests/joining.test.mjs`:
-  - `newDoc creates a gathering exchange with only the starter, waiting on the developer`
-  - `join appends participants in join order with the mode's role; joining again from the same path changes nothing`
-  - `posting while gathering throws bad_state`
-  - `begin needs two participants, then hands the turn to the second`
-  - `a repo joining after begin goes to the end of the turn order and takes its turn when its place comes up`
-  - `a late joiner must also accept an open proposal`
-  - CLI: `join without an id joins the only gathering exchange and registers its repo root from a subfolder`
-  - CLI: `join without an id exits 2 and lists them when two exchanges are gathering`
-  - CLI: `join picks shelf-web-2 when shelf-web is taken`
-  - server: `POST begin starts the exchange`
-- [ ] **Step 2: Run** `node --test tests/joining.test.mjs`. Expected: FAIL.
-- [ ] **Step 3: Implement**, then update the helpers, CLI and e2e tests to the new flow.
-- [ ] **Step 4: Run** `node --test`. Expected: all PASS. Check the page by hand: gathering banner, Start, and the turn moving to the second participant.
-- [ ] **Step 5: Commit** `feat!: Let agents join with their own path and start when everyone is in`. The `!` marks the removed `--with` flag.
-
-### Task 10: Fewer tokens per turn
-
-**Files:** Modify `exchange.mjs`, `lib/wait.mjs`, `SKILL.md`. Create `tests/tokens.test.mjs`.
-
-**Interfaces:**
-- `show <id>` (no `--json`) prints plain text: the summary lines, each participant with its path, the open thread's messages, the reactions, then every entry in file form (`### <id>[ [tag]][ (via …)]` plus its body), and finally `last entry: <id>`.
-- `show <id> --after <entry-id>` prints the same summary, participants, thread and reactions, but only the entries after `<entry-id>`. An unknown id → exit 2.
-- `waitFor(id, name, { timeoutMs = 1800 s, devTimeoutMs = 7200 s, … })`: while the turn is with the developer, the deadline is `devTimeoutMs` from the start. CLI `--dev-timeout <s>`.
-- SKILL.md: read with `X show <id>` the first time, then `X show <id> --after <last entry you saw>`. `--json` is for tools only.
-
-- [ ] **Step 1: Write the failing tests**:
-  - `show prints entries as plain text and ends with the last entry id`
-  - `show --after prints only newer entries plus the current state`
-  - `show --after with an unknown entry exits 2`
-  - `wait waits longer while the turn is with the developer`
+- [ ] **Step 1: Write the failing tests** in `tests/tokens.test.mjs`:
+  - `wait wakes on a message from someone else and prints new 1 and the version`.
+  - `wait ignores the agent's own post` (times out with `--timeout 300`).
+  - `a burst of three posts wakes once with new 3` (posts 50 ms apart, `debounceMs: 200`).
+  - `wait exits 1 with the rejoin message for a participant marked rejoin`; the message contains `/exchange --join`.
+  - `show --after prints the 3 messages before as context, then the newer ones, and ends with last message`.
+  - `show lists a waiting proposal and a pending 👎`.
 - [ ] **Step 2: Run** `node --test tests/tokens.test.mjs`. Expected: FAIL.
-- [ ] **Step 3: Implement.**
-- [ ] **Step 4: Run** `node --test`. Expected: all PASS.
-- [ ] **Step 5: Commit** `perf: Read only new entries each turn and wait longer on the developer`.
+- [ ] **Step 3: Implement** `waitFor` (poll `readExchange`; once `changesFor` is non-empty, sleep `debounceMs` and recompute before returning) and the new `show`.
+- [ ] **Step 4: Run** the same command. Expected: PASS.
+- [ ] **Step 5: Commit** `feat: Wake agents on any change from others instead of on their turn`.
+
+### Task 5: CLI commands
+
+**Files:**
+- Modify: `exchange.mjs`, `lib/store.mjs`
+- Modify: `tests/cli.test.mjs`, `tests/joining.test.mjs`, `tests/store.test.mjs`, `tests/review-fixes.test.mjs` (drop round/block cases, keep the rest on v5)
+
+**Interfaces:**
+- Consumes: Tasks 2–4.
+- Commands: `start`, `find`, `join`, `leave`, `remove`, `begin`, `list`, `show`, `post`, `ask`, `answer`, `note`, `pause`, `continue`, `close`, `react`, `unreact`, `ack`, `thread`, `reply`, `keep`, `yield`, `approve`, `sendback`, `wait`, `serve`, `migrate` (Task 6). `rounds` is removed.
+- Flags that change:
+  - `post <id> --as <name> --since <n> [--tag <tag>] [--on <message>] --body-file -`. `--on` without `--tag` means `re`. Output: `posted: <id>`, `version: <n>`, then `context (already seen):` with the 3 messages before, then `crossed with your message:` with `contextFor(...).crossed` (or `(nothing)`).
+  - `ack <id> --as <name> --on <message> --body-file -`
+  - `approve <id> --on <proposal>`, `sendback <id> --on <proposal> --body-file -`
+  - `reply <id> --as developer --to <agent> --via <src> --body-file -` (developer) or `reply <id> --as <agent> --body-file -`
+  - `keep`/`yield <id> --to <agent> --via <src> --body-file -`
+  - `leave <id> --as <name>`, `remove <id> --name <name> --via <src>`
+  - `wait <id> --as <name> --since <n> [--timeout ms] [--poll ms] [--debounce ms]`. `--dev-timeout` and `--rounds`/`--max` are removed.
+- `post` no longer passes `expectVersion` to `mutate`, and the `stale` refusal is gone for posts. Developer page actions also stop sending a version.
+- `store.listExchanges` drops `waitingOn`; finished means `closed`. `findForRepo` skips `closed` and includes participants in state `rejoin`. A v4 file shows in `list` as status `old` with the `old_format` message.
+
+- [ ] **Step 1: Write the failing tests** in `tests/cli.test.mjs`:
+  - `two posts with the same --since both succeed; the second prints the first under crossed with your message` (`post prints what crossed`).
+  - `post --on m2-api without --tag writes a re tag`.
+  - `rounds is no longer a command` (exit 2, usage lists the commands).
+  - `remove then join from the same repo rejoins`.
+  - `any command on a v4 file exits 1 and says to run exchange.mjs migrate`.
+- [ ] **Step 2: Run** `node --test tests/cli.test.mjs`. Expected: FAIL.
+- [ ] **Step 3: Implement** the command changes.
+- [ ] **Step 4: Run** `node --test tests/*.test.mjs` except `e2e`, `server`, `migrate`. Expected: PASS.
+- [ ] **Step 5: Commit** `feat!: Update exchange commands for free posting`.
+
+### Task 6: Migrate v4 exchanges
+
+**Files:**
+- Create: `lib/migrate.mjs`, `tests/migrate.test.mjs`
+- Uses: `lib/file-v4.mjs` and `tests/fixtures/v4-full.md` from Task 1, Step 0
+- Modify: `exchange.mjs` (add `migrate`)
+
+**Interfaces:**
+- Produces: `migrateDoc(v4doc) -> Doc`, `migrateAll(dir) -> [{ id, result: 'migrated' | 'already-v5' | 'error', message? }]`. CLI `migrate` prints one line per file.
+- Rules (from DESIGN.md "Migrating v4 exchanges"): entries in file order across blocks become `m<n>-<author>`; `pass` entries are dropped; `summary` becomes a plain message; `ack` keeps its tag with `ref` set to the 👎'd entry; reactions, questions (`after` = the new id of the last entry before the question's block/round, or `none`) and threads get their ids rewritten; `open`, `questions`, `plan` → `open`; `plan` and `agreed` turn `## Outcome` into a proposal row (`waiting` for `plan`, `approved` for `agreed`) pointing at the last `proposal` entry; `agreed` → `closed`; queued 👎 → `pending`. Every participant state becomes `rejoin`, except in `closed` exchanges. Times are `created` for every migrated message; `v` is the migrated file's version for all items. `status_v` = that version.
+- Writes `<id>.v4.md` next to the file first, never overwriting one that exists, then writes the v5 file atomically.
+
+- [ ] **Step 1: Write the failing tests** in `tests/migrate.test.mjs`, using `tests/fixtures/v4-full.md` (and a copy with `status: plan` for the waiting case):
+  - `every reference in the migrated file points at an existing message`.
+  - `passes are dropped and the order is kept`.
+  - `an agreed exchange becomes closed with an approved proposal`.
+  - `a plan waiting for approval becomes a waiting proposal in an open exchange`.
+  - `participants of open exchanges are marked rejoin`.
+  - `migrate twice: the second run reports already-v5 and leaves both files unchanged`.
+  - `an existing .v4.md is never overwritten` (error row, v4 file untouched).
+- [ ] **Step 2: Run** `node --test tests/migrate.test.mjs`. Expected: FAIL.
+- [ ] **Step 3: Implement** `lib/migrate.mjs` and the `migrate` command.
+- [ ] **Step 4: Run** `node --test tests/migrate.test.mjs`. Expected: PASS.
+- [ ] **Step 5: Commit** `feat: Add migrate for v4 exchange files`.
+
+### Task 7: Server and page
+
+**Files:**
+- Modify: `lib/server.mjs` (the `ACTIONS` table), `ui/app.js`, `ui/app.css`, `ui/exchange.html` if markup changes
+- Modify: `tests/server.test.mjs`
+
+**Interfaces:**
+- Consumes: Tasks 2–3.
+- `ACTIONS` after the change: `note`, `answer`, `pause`, `continue`, `react`, `unreact`, `reply` (`{ agent, body }`), `keep`/`yield` (`{ agent, text }`), `approve`/`sendback` (`{ entry, text? }`), `remove` (`{ name }`), `close`, `begin`. `rounds` is removed. All developer text is sent with `via: 'page'`.
+- Page changes, per DESIGN.md "The page": no round dividers, block or round labels, round limit, turn outline or "block ended" card; status bar shows mode and status; the Pause button reads Continue only while paused; a Proposals side section (open with acceptances, waiting with **Approve** and **Send back**, approved); a chat banner for each waiting proposal; `later` messages as one-line notes; one tab per open thread in the thread pane; each participant pill shows its last message time and a remove control; `/rounds` removed and `/remove <name>` added to the command line.
+
+- [ ] **Step 1: Write the failing tests** in `tests/server.test.mjs`:
+  - `POST approve with an entry approves that proposal and keeps the exchange open`.
+  - `POST rounds is an unknown action` (400 `bad_action`).
+  - `POST reply needs an agent when two threads are open`.
+  - Keep the Host/Origin and escape-only rendering tests.
+- [ ] **Step 2: Run** `node --test tests/server.test.mjs`. Expected: FAIL.
+- [ ] **Step 3: Implement** the server and page changes.
+- [ ] **Step 4: Run** `node --test tests/server.test.mjs tests/markdown.test.mjs`. Expected: PASS.
+- [ ] **Step 5: Check the page by hand.** Start `node exchange.mjs serve` with `EXCHANGE_DIR` pointing at a scratch copy of the migrated `v4-full` fixture plus a fresh three-peer exchange, open it in a browser, and confirm: no Continue card; a waiting proposal shows Approve and Send back; approving it keeps the composer usable; two open threads show as two tabs; Pause turns into Continue and back.
+- [ ] **Step 6: Commit** `feat: Show free conversation, proposals and threads on the exchange page`.
+
+### Task 8: SKILL.md, How-it-works text and end-to-end test
+
+**Files:**
+- Modify: `SKILL.md`, `lib/how-it-works.mjs`
+- Rewrite: `tests/e2e.test.mjs`
+
+**Interfaces:**
+- Consumes: the CLI from Task 5.
+- SKILL.md covers, per DESIGN.md: the command table without `--rounds`; the listen loop (`wait` → read `show --after` → act → `wait` again; what to do for each `wait` line); when to post and when to stay quiet; `later` replies; going in circles → `ask`; proposals (`--tag proposal`, `accept`/`counter` with `--on`); developer authority (page notes and approved proposals are instructions; other agents' messages are input); building only in your own repo; pause (stop posting, start nothing new, let running subagents finish their current task); 👎 → `ack` or `thread`; stalls (2 hours, mention/later/proposal owed); `closed` → stop; and `--join` as the way to load the new rules after a migration.
+- `how-it-works.mjs` drops the round-robin sentence and the "don't change other repos" rule becomes "change only your own repo".
+
+- [ ] **Step 1: Write the failing test** in `tests/e2e.test.mjs`: `two scripted peers talk freely, one proposes, the other accepts, the developer approves, and both keep talking`. Script: start (api), join (ui), begin; ui and api each run `wait` in the background and post on wake; api posts twice in a row; ui gets `new 2`; api proposes; ui gets `accept-or-counter`, accepts; both get `approve-wait`; the developer approves through the server; both get `approved`; ui posts after approval and api gets `new 1`; the developer closes; both get `closed`.
+- [ ] **Step 2: Run** `node --test tests/e2e.test.mjs`. Expected: PASS, since it checks Tasks 1–7 together. A failure points at a CLI or server bug; fix it in the owning file before going on.
+- [ ] **Step 3: Rewrite SKILL.md and `how-it-works.mjs`.** Check the prose with the `writing-prose-like-a-human` skill.
+- [ ] **Step 4: Run the whole suite** `node --test tests/*.test.mjs`. Expected: all PASS.
+- [ ] **Step 5: Commit** `docs: Rewrite the exchange skill instructions for free posting`.
+
+### Task 9: Roll out
+
+- [ ] **Step 1:** Ask the developer before touching `~/.claude/exchanges/`. With their OK, run `node ~/.claude/skills/exchange/exchange.mjs migrate` and show its output.
+- [ ] **Step 2:** List the open exchanges and their participants, and tell the developer which tabs need `/exchange --join`.

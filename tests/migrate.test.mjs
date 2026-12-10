@@ -1,6 +1,6 @@
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync, existsSync, readdirSync, mkdirSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parse as parseV4 } from '../lib/file-v4.mjs';
@@ -136,6 +136,40 @@ test('an existing .v4.md is never overwritten', () => {
   assert.match(r.out, new RegExp(`^${ID}  error: .*${ID}\\.v4\\.md already exists`, 'm'));
   assert.equal(readFileSync(join(dir, `${ID}.md`), 'utf8'), full);
   assert.equal(readFileSync(join(dir, `${ID}.v4.md`), 'utf8'), 'kept\n');
+});
+
+test('a lock held by another command gives an error row and leaves the file and the lock alone', () => {
+  seed(full);
+  const lock = join(dir, `${ID}.md.lock`);
+  mkdirSync(lock);
+  const [row] = migrateAll(dir);
+  assert.equal(row.result, 'error');
+  assert.ok(row.message.includes(lock), row.message);
+  assert.equal(readFileSync(join(dir, `${ID}.md`), 'utf8'), full);
+  assert.ok(existsSync(lock));
+  assert.ok(!existsSync(join(dir, `${ID}.v4.md`)));
+});
+
+test('a lock older than 30 s is broken and the file migrates', () => {
+  seed(full);
+  const lock = join(dir, `${ID}.md.lock`);
+  mkdirSync(lock);
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(lock, old, old);
+  assert.deepEqual(migrateAll(dir), [{ id: ID, result: 'migrated' }]);
+  assert.ok(!existsSync(lock));
+  assert.equal(readExchange(ID).meta.format, 5);
+});
+
+test('a failing v5 write after the backup leaves the original intact', () => {
+  seed(full);
+  // writeAtomic writes <file>.<pid>.tmp first; a folder in its place makes that write fail.
+  mkdirSync(join(dir, `${ID}.md.${process.pid}.tmp`));
+  const [row] = migrateAll(dir);
+  assert.equal(row.result, 'error');
+  assert.equal(readFileSync(join(dir, `${ID}.md`), 'utf8'), full);
+  assert.deepEqual(readdirSync(dir).filter((f) => f.includes('.v4.md')), []);
+  assert.ok(!existsSync(join(dir, `${ID}.md.lock`)));
 });
 
 test('a file that is neither v5 nor valid v4 is reported as an error and left alone', () => {

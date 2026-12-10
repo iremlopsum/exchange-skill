@@ -71,9 +71,31 @@ test('ack handles the 👎 and refuses when there is none', () => {
   assert.deepEqual(changesFor(d, 'images', v), []);
   assert.deepEqual(changesFor(d, 'bff', v), ['new 1']);
   assert.throws(() => ack(d, { name: 'images', entry: 'm3-images', body: 'again' }), { code: 'bad_state' });
-  // A handled 👎 is history: it can't be taken back or swapped.
+  // A handled 👎 can't be silently taken back; a new reaction replaces it instead.
   assert.throws(() => unreact(d, { entry: 'm3-images' }), { code: 'bad_state' });
-  assert.throws(() => react(d, { entry: 'm3-images', kind: 'up', via: 'page' }), { code: 'bad_state' });
+});
+
+test('a new reaction replaces a handled or pending 👎', () => {
+  let d = ack(down(talk(), 'm3-images'), { name: 'images', entry: 'm3-images', body: 'Will shorten it.' });
+  let v = d.meta.version;
+  // The developer changes their mind: a new 👎 is pending again and wakes the author.
+  d = rt(down(d, 'm3-images', 'Still too long.'));
+  assert.deepEqual(d.reactions, [{ entry: 'm3-images', kind: 'down', state: 'pending', reason: 'Still too long.', v: d.meta.version }]);
+  assert.deepEqual(changesFor(d, 'images', v), ['handle-reaction m3-images']);
+  // A 👎 on a pending one updates the reason and version.
+  v = d.meta.version;
+  d = down(d, 'm3-images', 'Use one hour.');
+  assert.deepEqual(d.reactions, [{ entry: 'm3-images', kind: 'down', state: 'pending', reason: 'Use one hour.', v: d.meta.version }]);
+  assert.deepEqual(changesFor(d, 'images', v), ['handle-reaction m3-images']);
+  // A 👍 clears a pending 👎 ...
+  d = react(d, { entry: 'm3-images', kind: 'up', via: 'page' });
+  assert.deepEqual(d.reactions, [{ entry: 'm3-images', kind: 'up', state: null, reason: null, v: d.meta.version }]);
+  // ... and a handled one.
+  let h = ack(down(talk(), 'm2-web'), { name: 'web', entry: 'm2-web', body: 'Fixed.' });
+  h = rt(react(h, { entry: 'm2-web', kind: 'up', via: 'page' }));
+  assert.deepEqual(h.reactions.map((r) => [r.entry, r.kind, r.state]), [['m2-web', 'up', null]]);
+  h = unreact(h, { entry: 'm2-web' });
+  assert.deepEqual(h.reactions, []);
 });
 
 test("a thread doesn't pause the exchange; other agents can still post", () => {

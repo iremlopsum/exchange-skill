@@ -4,7 +4,8 @@
 import { parseArgs } from 'node:util';
 import { readFileSync, realpathSync } from 'node:fs';
 import { ExchangeError } from './lib/file.mjs';
-import { makeId, nameFor, createExchange, readExchange, mutate, listExchanges, findForRepo, findGathering, filePath, repoRoot } from './lib/store.mjs';
+import { makeId, nameFor, createExchange, readExchange, mutate, listExchanges, findForRepo, findGathering, filePath, repoRoot, exchangesDir } from './lib/store.mjs';
+import { migrateAll } from './lib/migrate.mjs';
 import * as S from './lib/state.mjs';
 import { waitFor, formatWait } from './lib/wait.mjs';
 import { formatShow, formatMessages } from './lib/show.mjs';
@@ -168,6 +169,12 @@ const commands = {
     const opts = { since: since(o), timeoutMs: ms(o, 'timeout', 1_800_000), pollMs: ms(o, 'poll', 2000), debounceMs: ms(o, 'debounce', 3000) };
     console.log(formatWait(await waitFor(id, need(o.as, 'as'), opts)));
   },
+  // Exits 1 when any file couldn't be migrated, after printing a line for every file.
+  migrate() {
+    const rows = migrateAll(exchangesDir());
+    console.log(rows.length ? rows.map((r) => `${r.id}  ${r.result}${r.message ? `: ${r.message}` : ''}`).join('\n') : 'none');
+    if (rows.some((r) => r.result === 'error')) process.exitCode = 1;
+  },
   async serve(o) {
     const { startServer: start, ensureServer } = await import('./lib/server.mjs');
     if (o.foreground) { await start({ port: PORT }); console.log(`serving http://127.0.0.1:${PORT}`); }
@@ -181,7 +188,7 @@ async function closeThread(o, id, outcome) {
 }
 
 // How many positional arguments each command takes: none, an optional id, or a required id.
-const NO_ID = new Set(['start', 'find', 'list', 'serve']);
+const NO_ID = new Set(['start', 'find', 'list', 'serve', 'migrate']);
 const OPTIONAL_ID = new Set(['join']);
 
 async function main() {

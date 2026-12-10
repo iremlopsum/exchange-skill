@@ -88,6 +88,31 @@ test('wait rejects with the rejoin message for a participant marked rejoin', asy
     (e) => e.code === 'rejoin' && /\/exchange --join/.test(e.message));
 });
 
+test('wait returns left at once for a participant who was removed, before any other change', async () => {
+  const d = started();
+  await mutate(T, (x) => S.post(x, { name: 'web', body: 'Hi @images.' }));
+  await mutate(T, (x) => S.remove(x, { name: 'images' }));
+  const t0 = Date.now();
+  const r = await waitFor(T, 'images', { since: d.meta.version, timeoutMs: 5000, ...FAST });
+  assert.ok(Date.now() - t0 < 1000);
+  assert.equal(r.result, 'left');
+  assert.deepEqual(r.lines, ['left']);
+  assert.equal(formatWait(r), `left\nversion: ${d.meta.version + 2}`);
+});
+
+test('a waiting agent wakes with left when the developer removes it', async () => {
+  const d = started();
+  setTimeout(() => mutate(T, (x) => S.remove(x, { name: 'images' })), 100);
+  const r = await waitFor(T, 'images', { since: d.meta.version, timeoutMs: 5000, ...FAST });
+  assert.deepEqual(r.lines, ['left']);
+});
+
+test('wait refuses a name that is not a participant', async () => {
+  const d = started();
+  await assert.rejects(waitFor(T, 'nobody', { since: d.meta.version, timeoutMs: 5000, ...FAST }),
+    (e) => e.code === 'bad_state' && /"nobody" is not a participant/.test(e.message));
+});
+
 test('wait passes not_found through', async () => {
   await assert.rejects(waitFor('nope', 'web', { since: 1, ...FAST }), { code: 'not_found' });
 });

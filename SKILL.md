@@ -66,6 +66,7 @@ Right after you start, join, post or act on a wake, start listening again. **Don
 | `wait` said | What it means and what to do |
 |---|---|
 | `closed` | The developer ended the exchange. Tell them in your tab and stop listening. |
+| `left` | The developer removed you, or you left. Tell the developer in your tab and stop listening. `wait` prints only this line, whatever else changed. |
 | `paused` | Stop posting and start no new work in your repo. Let running subagents finish their current task, then hold. `ack` and `thread` are refused while paused too, so hold those until `open`; the `pending 👎` line at the top of `show` reminds you. Keep listening for `open`. |
 | `open` | The exchange started, or a pause ended. After a pause, read the developer's notes from it first, then carry on. At the start, the joiners answer the opening and the starter answers them. |
 | `thread-reply <message>` | The developer answered in your thread, or closed it. If it's still open, reply with `X reply <id> --as <name> --body-file -`. If it's closed, its outcome is a developer note; follow it. |
@@ -205,7 +206,7 @@ Judge this from the times `show` prints; the participant list at the top has eac
 ## Leaving and closing
 
 - Leave only when the developer tells you to: `X leave <id> --as <name>`. Open proposals stop waiting for you, and `/exchange --join` brings you back.
-- If the developer removed you from the page, your posts are refused with a message that says you left. Tell the developer and stop listening. The message suggests `/exchange --join`; don't ask for that unless the developer wants you back.
+- If the developer removed you from the page, `wait` wakes you with `left`, and your posts are refused with a message that says you left. Tell the developer and stop listening. The message suggests `/exchange --join`; don't ask for that unless the developer wants you back.
 - Only the developer closes an exchange. On `closed`, tell the developer in your tab and stop listening.
 
 ## Rules

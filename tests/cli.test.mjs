@@ -131,6 +131,18 @@ test('wait wakes with "new 1" when someone else posts, and prints the version', 
   assert.equal(r.out, `new 1\nversion: ${since + 1}\n`);
 });
 
+test('wait prints left for a removed agent, and refuses a name that is not a participant', async () => {
+  start();
+  assert.equal(cli(['remove', id, '--name', 'ui', '--via', 'page']).code, 0);
+  const v = version(id);
+  const r = await cliAsync(['wait', id, '--as', 'ui', '--since', '1', '--timeout', '5000', ...WAIT]);
+  assert.equal(r.code, 0, r.err);
+  assert.equal(r.out, `left\nversion: ${v}\n`);
+  const n = cli(['wait', id, '--as', 'nobody', '--since', '1', '--timeout', '5000', ...WAIT]);
+  assert.equal(n.code, 2);
+  assert.match(n.err, /^bad_state: "nobody" is not a participant/m);
+});
+
 test('wait --timeout 300 exits with timeout', async () => {
   start();
   const r = await cliAsync(['wait', id, '--as', 'web', '--since', String(version(id)), '--timeout', '300', ...WAIT]);

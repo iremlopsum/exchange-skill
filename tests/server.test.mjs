@@ -4,7 +4,8 @@ import http from 'node:http';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startServer } from '../lib/server.mjs';
+import { spawn } from 'node:child_process';
+import { startServer, ensureServer } from '../lib/server.mjs';
 import { createExchange, mutate, readExchange } from '../lib/store.mjs';
 import * as S from '../lib/state.mjs';
 import { peers, joinAll } from './helpers/docs.mjs';
@@ -30,9 +31,46 @@ function raw(method, path, { headers = {}, body } = {}) {
 }
 const action = (payload, headers = {}) => raw('POST', `/api/x/${id}/action`, { headers: { 'content-type': 'application/json', ...headers }, body: payload });
 
-test('GET /health returns app exchange', async () => {
+test('GET /health returns app exchange and format 5', async () => {
   const r = await raw('GET', '/health');
-  assert.deepEqual(r.json(), { app: 'exchange' });
+  assert.deepEqual(r.json(), { app: 'exchange', format: 5 });
+});
+
+// A stand-in for another page server on a random port, answering /health with `body`.
+async function fakeServer(body) {
+  const s = http.createServer((req, res) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); });
+  await new Promise((ok) => s.listen(0, '127.0.0.1', ok));
+  return s;
+}
+
+test('ensureServer refuses an older page server that has no format 5', async () => {
+  const old = await fakeServer({ app: 'exchange' });
+  const p = old.address().port;
+  try {
+    await assert.rejects(ensureServer(p), (e) => e.code === 'old_server'
+      && e.message === `An older exchange page server is running on port ${p}. Stop it and run \`exchange.mjs serve\`.`);
+  } finally { old.close(); }
+});
+
+test('ensureServer reports a format 5 page server as running', async () => {
+  const cur = await fakeServer({ app: 'exchange', format: 5 });
+  try { assert.equal(await ensureServer(cur.address().port), 'running'); } finally { cur.close(); }
+});
+
+test('serve exits 1 with the older-server message when a v4 server holds the port', async () => {
+  const old = await fakeServer({ app: 'exchange' });
+  const p = old.address().port;
+  try {
+    const bin = new URL('../exchange.mjs', import.meta.url).pathname;
+    const r = await new Promise((resolve) => {
+      const c = spawn(process.execPath, [bin, 'serve'], { env: { ...process.env, EXCHANGE_PORT: String(p) } });
+      let err = '';
+      c.stderr.on('data', (d) => (err += d));
+      c.on('exit', (code) => resolve({ code, err }));
+    });
+    assert.equal(r.code, 1);
+    assert.match(r.err, new RegExp(`An older exchange page server is running on port ${p}\\. Stop it and run \`exchange\\.mjs serve\`\\.`));
+  } finally { old.close(); }
 });
 
 test('POST note appends a developer note via page', async () => {

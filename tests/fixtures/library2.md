@@ -24,7 +24,7 @@ Fixture text for how it works.
 
 ## Proposals
 
-- [sent-back] m3-app: needs kit; accepted by kit; by m4-developer
+- [sent-back] m3-app: needs kit; accepted by kit; by m4-developer · v10
 
 ## Messages
 

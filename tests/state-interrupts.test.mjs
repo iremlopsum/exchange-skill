@@ -1,151 +1,171 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { post, join, ask, note, pause, resume, react, unreact, ack, openThread, threadReply, closeThread, approve, sendBack } from '../lib/state.mjs';
+import * as S from '../lib/state.mjs';
 import { parse, serialize } from '../lib/file.mjs';
-import { peers, joinAll } from './helpers/docs.mjs';
+import { peers, joinAll, write } from './helpers/docs.mjs';
 
-const P = () => joinAll(peers(), join);
-const say = (d, name, tag = null, body = `${name} says`) => post(d, { name, body, tag });
-// round 1 complete: bff (opening), web, images; now waiting on bff in round 2
-const R1 = () => say(say(P(), 'web'), 'images');
+// Each wrapper bumps the version the way store.mutate does.
+const W = (fn) => (d, args) => write(fn, d, args);
+const post = W(S.post), note = W(S.note), pause = W(S.pause), close = W(S.close);
+const react = W(S.react), unreact = W(S.unreact), ack = W(S.ack);
+const openThread = W(S.openThread), threadReply = W(S.threadReply), closeThread = W(S.closeThread);
+const { changesFor } = S;
+
+const now = new Date('2026-12-08T11:00:00Z');
+const P = () => joinAll(peers());
+const say = (d, name, body = `${name} says`, extra = {}) => post(d, { name, body, ...extra });
+// m2-web, m3-images
+const talk = () => say(say(P(), 'web'), 'images');
+const down = (d, entry, reason = null) => react(d, { entry, kind: 'down', reason, via: 'page' });
 const rt = (d) => { assert.deepEqual(parse(serialize(d)), d); return d; };
 
-test('pause then resume returns the turn to who had it', () => {
-  let d = pause(R1());
-  assert.equal(d.meta.status, 'paused');
-  assert.equal(d.waitingOn, 'developer');
-  d = rt(resume(d));
+test('a 👎 sets the reaction pending and gives handle-reaction to its author only', () => {
+  let d = talk();
+  const v = d.meta.version;
+  d = rt(down(d, 'm2-web', 'Why  twelve\nhours?'));
+  assert.deepEqual(d.reactions, [{ entry: 'm2-web', kind: 'down', state: 'pending', reason: 'Why  twelve\nhours?', v: d.meta.version }]);
+  assert.deepEqual(changesFor(d, 'web', v), ['handle-reaction m2-web']);
+  assert.deepEqual(changesFor(d, 'images', v), []);
+  assert.deepEqual(changesFor(d, 'bff', v), []);
+  // Nobody is blocked, including the author.
+  assert.equal(say(say(d, 'images'), 'web').messages.at(-1).id, 'm5-web');
+  d = react(d, { entry: 'm3-images', kind: 'up', via: 'page' });
+  assert.deepEqual(d.reactions[1], { entry: 'm3-images', kind: 'up', state: null, reason: null, v: d.meta.version });
+  assert.deepEqual(changesFor(d, 'images', v), []);
+  const n = note(d, { text: 'Use hooks.', via: 'page' });
+  assert.throws(() => react(n, { entry: 'm4-developer', kind: 'up', via: 'page' }), { code: 'bad_state' });
+  assert.throws(() => react(d, { entry: 'm2-web', kind: 'sideways', via: 'page' }), { code: 'bad_state' });
+  assert.throws(() => react(d, { entry: 'm9-web', kind: 'down', via: 'page' }), { code: 'bad_state' });
+  assert.throws(() => react(d, { entry: 'm2-web', kind: 'down' }), (e) => e.code === 'bad_state' && /source is missing/.test(e.message));
+  // A pending 👎 can still be taken back.
+  d = unreact(d, { entry: 'm2-web' });
+  assert.deepEqual(d.reactions.map((r) => r.entry), ['m3-images']);
+  assert.throws(() => unreact(d, { entry: 'm2-web' }), { code: 'bad_state' });
+});
+
+test('two 👎 on one author are both pending at once', () => {
+  let d = say(talk(), 'web');
+  const v = d.meta.version;
+  d = down(d, 'm2-web');
+  d = down(d, 'm4-web');
+  assert.deepEqual(d.reactions.map((r) => [r.entry, r.state]), [['m2-web', 'pending'], ['m4-web', 'pending']]);
+  assert.deepEqual(changesFor(d, 'web', v), ['handle-reaction m2-web', 'handle-reaction m4-web']);
+  d = ack(d, { name: 'web', entry: 'm4-web', body: 'Will drop the cache.' });
+  assert.deepEqual(d.reactions.map((r) => [r.entry, r.state]), [['m2-web', 'pending'], ['m4-web', 'handled']]);
+  // No queue while paused either.
+  const p = down(pause(talk()), 'm3-images');
+  assert.equal(p.reactions[0].state, 'pending');
+});
+
+test('ack handles the 👎 and refuses when there is none', () => {
+  let d = down(talk(), 'm3-images');
+  assert.throws(() => ack(d, { name: 'web', entry: 'm2-web', body: 'ok' }), { code: 'bad_state' });
+  assert.throws(() => ack(d, { name: 'web', entry: 'm3-images', body: 'ok' }), { code: 'bad_state' });
+  assert.throws(() => ack(d, { name: 'images', entry: 'm3-images', body: ' ' }), { code: 'bad_body' });
+  assert.throws(() => ack(pause(d), { name: 'images', entry: 'm3-images', body: 'ok' }), { code: 'bad_state' });
+  const v = d.meta.version;
+  d = rt(ack(d, { name: 'images', entry: 'm3-images', body: 'I will use one hour.', now }));
+  const m = d.messages.at(-1);
+  assert.deepEqual(m, { id: 'm4-images', n: 4, author: 'images', tag: 'ack', ref: 'm3-images', via: null, at: '2026-12-08T11:00Z', v: d.meta.version, body: 'I will use one hour.' });
+  assert.deepEqual(d.reactions[0], { entry: 'm3-images', kind: 'down', state: 'handled', reason: null, v: d.meta.version });
+  assert.deepEqual(changesFor(d, 'images', v), []);
+  assert.deepEqual(changesFor(d, 'bff', v), ['new 1']);
+  assert.throws(() => ack(d, { name: 'images', entry: 'm3-images', body: 'again' }), { code: 'bad_state' });
+  // A handled 👎 is history: it can't be taken back or swapped.
+  assert.throws(() => unreact(d, { entry: 'm3-images' }), { code: 'bad_state' });
+  assert.throws(() => react(d, { entry: 'm3-images', kind: 'up', via: 'page' }), { code: 'bad_state' });
+});
+
+test("a thread doesn't pause the exchange; other agents can still post", () => {
+  let d = note(talk(), { text: 'Use the webhook.', via: 'page' });
+  d = rt(openThread(d, { name: 'images', entry: 'm4-developer', body: 'Webhooks drop events.', now }));
   assert.equal(d.meta.status, 'open');
-  assert.equal(d.waitingOn, 'bff');
-  assert.equal(d.meta.resume_to, null);
-});
-
-test("down on images's entry while waiting on bff hands the turn to images; ack returns it to bff", () => {
-  let d = rt(react(R1(), { entry: 'b1-r1-images', kind: 'down', reason: 'too short', via: 'page' }));
-  assert.equal(d.waitingOn, 'images');
-  assert.equal(d.meta.handling, 'b1-r1-images');
-  assert.equal(d.reactions[0].state, 'pending');
-  d = rt(ack(d, { name: 'images', body: 'Will use 12 hours.' }));
-  assert.equal(d.waitingOn, 'bff');
-  assert.equal(d.meta.handling, null);
-  assert.equal(d.reactions[0].state, 'handled');
-  assert.equal(d.blocks[0].entries.at(-1).id, 'b1-a1-images');
-  assert.equal(d.blocks[0].entries.at(-1).tag, 'ack');
-});
-
-test('post by bff while a down is pending throws', () => {
-  const d = react(R1(), { entry: 'b1-r1-images', kind: 'down', reason: null, via: 'page' });
-  assert.throws(() => say(d, 'bff'), { code: 'bad_state' });
-});
-
-test('downs on web and images back to back: the second is queued, handled after the first ack, then turn returns', () => {
-  let d = react(R1(), { entry: 'b1-r1-web', kind: 'down', reason: null, via: 'page' });
-  d = react(d, { entry: 'b1-r1-images', kind: 'down', reason: null, via: 'page' });
-  assert.equal(d.reactions[1].state, 'queued');
-  assert.equal(d.waitingOn, 'web');
-  d = ack(d, { name: 'web', body: 'ok' });
-  assert.equal(d.waitingOn, 'images');
-  assert.equal(d.reactions[1].state, 'pending');
-  d = ack(d, { name: 'images', body: 'ok' });
-  assert.equal(d.waitingOn, 'bff');
-  assert.equal(d.meta.resume_to, null);
-});
-
-test('a down while paused is queued and becomes pending on resume', () => {
-  let d = pause(R1());
-  d = react(d, { entry: 'b1-r1-web', kind: 'down', reason: null, via: 'page' });
-  assert.equal(d.reactions[0].state, 'queued');
-  assert.equal(d.waitingOn, 'developer');
-  d = resume(d);
-  assert.equal(d.waitingOn, 'web');
-  assert.equal(d.reactions[0].state, 'pending');
-  d = ack(d, { name: 'web', body: 'ok' });
-  assert.equal(d.waitingOn, 'bff');
-});
-
-test('a down on an entry from an earlier block is handled the same way', () => {
-  let d = say(R1(), 'bff', 'summary');
-  d = say(d, 'web', 'summary'); d = say(d, 'images', 'summary');
-  d = resume(d);
-  assert.equal(d.meta.block, 2);
-  d = react(d, { entry: 'b1-r1-web', kind: 'down', reason: null, via: 'page' });
-  assert.equal(d.waitingOn, 'web');
-  d = ack(d, { name: 'web', body: 'ok' });
-  assert.equal(d.waitingOn, 'bff');
-  assert.equal(d.blocks[1].entries.at(-1).id, 'b2-a1-web');
-});
-
-test('openThread on a pending down gives status thread; replies alternate; keep restores the turn', () => {
-  let d = react(R1(), { entry: 'b1-r1-images', kind: 'down', reason: null, via: 'page' });
-  d = rt(openThread(d, { name: 'images', entry: 'b1-r1-images', body: 'I disagree.' }));
-  assert.equal(d.meta.status, 'thread');
-  assert.equal(d.waitingOn, 'developer');
-  assert.equal(d.reactions[0].state, 'handled');
-  d = threadReply(d, { author: 'developer', body: 'Why?', via: 'page' });
-  assert.equal(d.waitingOn, 'images');
-  assert.throws(() => threadReply(d, { author: 'developer', body: 'again', via: 'page' }), { code: 'not_your_turn' });
-  d = threadReply(d, { author: 'images', body: 'Because.' });
-  assert.equal(d.waitingOn, 'developer');
-  d = rt(closeThread(d, { outcome: 'keep', text: 'Use 12 hours.', via: 'page' }));
-  assert.equal(d.meta.status, 'open');
-  assert.equal(d.waitingOn, 'bff');
-  assert.equal(d.threads[0].outcome, `Kept the developer's call. "Use 12 hours."`);
-  assert.equal(d.blocks[0].entries.at(-1).author, 'developer');
-  assert.equal(d.blocks[0].entries.at(-1).body, 'Use 12 hours.');
-});
-
-test('an agent-started thread on its own turn returns the turn to that agent when closed', () => {
-  let d = ask(R1(), { from: 'developer', text: 'x' });
-  d = openThread(d, { name: 'bff', entry: 'b1-r1-web', body: 'I want to reopen this.' });
-  assert.equal(d.meta.status, 'thread');
-  assert.equal(d.meta.resume_to, 'bff');
-  d = closeThread(d, { outcome: 'yield', text: '', via: 'bff-tab' });
-  assert.equal(d.waitingOn, 'bff');
-  assert.equal(d.threads[0].outcome, 'The agent was right.');
-});
-
-test('react on a developer note throws bad_state', () => {
-  const d = note(R1(), { text: 'n', via: 'page' });
-  assert.throws(() => react(d, { entry: 'b1-n1-developer', kind: 'up', reason: null, via: 'page' }), { code: 'bad_state' });
-  assert.throws(() => react(d, { entry: 'b9-r1-web', kind: 'up', reason: null, via: 'page' }), { code: 'bad_state' });
-});
-
-test('up reactions are recorded and can be removed', () => {
-  let d = react(R1(), { entry: 'b1-r1-web', kind: 'up', reason: null, via: 'page' });
-  assert.deepEqual(d.reactions, [{ entry: 'b1-r1-web', kind: 'up', state: null, reason: null }]);
-  assert.equal(d.waitingOn, 'bff');
-  d = unreact(d, { entry: 'b1-r1-web' });
-  assert.deepEqual(d.reactions, []);
-});
-
-test('approve from plan gives agreed and done; sendBack starts block 2 with the note and the turn on the starter', () => {
-  let d = say(R1(), 'bff', 'proposal', 'PLAN');
-  d = say(d, 'web', 'accept'); d = say(d, 'images', 'accept');
-  assert.equal(d.meta.status, 'plan');
-  const a = approve(d);
-  assert.equal(a.meta.status, 'agreed');
-  assert.equal(a.waitingOn, 'done');
-  const s = rt(sendBack(d, { text: 'Not yet.', via: 'page' }));
-  assert.equal(s.meta.block, 2);
-  assert.equal(s.meta.round, 1);
-  assert.equal(s.meta.status, 'open');
-  assert.equal(s.waitingOn, 'bff');
-  assert.equal(s.outcome, null);
-  assert.equal(s.blocks[1].entries[0].id, 'b2-n1-developer');
-  assert.throws(() => approve(R1()), { code: 'bad_state' });
-});
-
-test('resume from questions starts a new block with the starter', () => {
-  let d = say(R1(), 'bff', 'summary'); d = say(d, 'web', 'summary'); d = say(d, 'images', 'summary');
-  assert.equal(d.meta.status, 'questions');
-  d = rt(resume(d));
-  assert.deepEqual([d.meta.block, d.meta.round, d.meta.phase, d.meta.status, d.waitingOn], [2, 1, 'talk', 'open', 'bff']);
+  assert.deepEqual(d.threads, [{ entry: 'm4-developer', agent: 'images', outcome: null, v: d.meta.version,
+    messages: [{ author: 'images', via: null, at: '2026-12-08T11:00Z', v: d.meta.version, body: 'Webhooks drop events.' }] }]);
+  d = say(d, 'web');
   d = say(d, 'bff');
-  assert.equal(d.blocks[1].entries[0].id, 'b2-r1-bff');
+  d = say(d, 'images');
+  assert.equal(d.messages.at(-1).id, 'm7-images');
+  const fresh = note(talk(), { text: 'Use the webhook.', via: 'page' });
+  assert.throws(() => openThread(pause(fresh), { name: 'images', entry: 'm4-developer', body: 'x' }), { code: 'bad_state' });
+  assert.throws(() => openThread(close(fresh), { name: 'images', entry: 'm4-developer', body: 'x' }), { code: 'bad_state' });
+  assert.throws(() => openThread(peers(), { name: 'web', entry: 'm1-bff', body: 'x' }), { code: 'bad_state' });
+  assert.throws(() => openThread(fresh, { name: 'images', entry: 'm9-developer', body: 'x' }), { code: 'bad_state' });
+  assert.throws(() => openThread(fresh, { name: 'images', entry: 'm4-developer', body: '' }), { code: 'bad_body' });
+  assert.throws(() => openThread(fresh, { name: 'images', entry: 'm4-developer', body: '## x' }), { code: 'bad_body' });
 });
 
-test('note while open does not change waitingOn', () => {
-  const d = note(R1(), { text: 'Keep failed jobs 7 days.', via: 'web-tab' });
-  assert.equal(d.waitingOn, 'bff');
-  assert.equal(d.blocks[0].entries.at(-1).via, 'web-tab');
+test('one open thread per agent; a second agent can open its own', () => {
+  let d = note(talk(), { text: 'Use the webhook.', via: 'page' });
+  d = openThread(d, { name: 'images', entry: 'm4-developer', body: 'Webhooks drop events.' });
+  assert.throws(() => openThread(d, { name: 'images', entry: 'm2-web', body: 'And this.' }), { code: 'bad_state' });
+  d = rt(openThread(d, { name: 'web', entry: 'm4-developer', body: 'We poll anyway.' }));
+  assert.deepEqual(d.threads.map((t) => [t.agent, t.outcome]), [['images', null], ['web', null]]);
+  assert.throws(() => threadReply(d, { author: 'developer', body: 'Which?', via: 'page' }), { code: 'bad_state' });
+  d = threadReply(d, { agent: 'web', author: 'developer', body: 'Why poll?', via: 'page' });
+  assert.deepEqual(d.threads.map((t) => t.messages.length), [1, 2]);
+  d = closeThread(d, { agent: 'images', outcome: 'keep', via: 'page' });
+  d = openThread(d, { name: 'images', entry: 'm2-web', body: 'Now this one.' });
+  assert.deepEqual(d.threads.map((t) => [t.entry, t.agent, t.outcome !== null]),
+    [['m4-developer', 'images', true], ['m4-developer', 'web', false], ['m2-web', 'images', false]]);
+});
+
+test('closing a thread stores the outcome word for word as a developer note and marks the 👎 handled', () => {
+  let d = down(talk(), 'm2-web', 'Too long.');
+  d = openThread(d, { name: 'web', entry: 'm2-web', body: 'Big shops need twelve hours.' });
+  // Opening a thread is the author's answer to the 👎.
+  assert.equal(d.reactions[0].state, 'handled');
+  d = threadReply(d, { agent: 'web', author: 'developer', body: 'How big?', via: 'page' });
+  d = threadReply(d, { author: 'web', body: 'Ten thousand photos.' });
+  const v = d.meta.version;
+  const text = 'Fine,  re-sign\n\n**on demand**.';
+  d = rt(closeThread(d, { agent: 'web', outcome: 'yield', text, via: 'web-tab', now }));
+  const m = d.messages.at(-1);
+  assert.deepEqual(m, { id: 'm4-developer', n: 4, author: 'developer', tag: null, ref: null, via: 'web-tab', at: '2026-12-08T11:00Z',
+    v: d.meta.version, body: `The agent was right.\n\n${text}` });
+  assert.equal(d.threads[0].outcome, `The agent was right. ${JSON.stringify(text)}`);
+  assert.equal(d.threads[0].v, d.meta.version);
+  assert.deepEqual(changesFor(d, 'web', v), ['thread-reply m2-web', 'new 1']);
+  assert.deepEqual(changesFor(d, 'bff', v), ['new 1']);
+  assert.throws(() => closeThread(d, { agent: 'web', outcome: 'keep', via: 'page' }), { code: 'bad_state' });
+  assert.throws(() => threadReply(d, { author: 'web', body: 'One more thing.' }), { code: 'bad_state' });
+
+  // A 👎 that lands while the thread is open is settled by the close.
+  let e = openThread(talk(), { name: 'web', entry: 'm2-web', body: 'Let me explain m2.' });
+  e = down(e, 'm2-web');
+  assert.equal(e.reactions[0].state, 'pending');
+  assert.throws(() => closeThread(e, { agent: 'web', outcome: 'maybe', via: 'page' }), { code: 'bad_state' });
+  assert.throws(() => closeThread(e, { agent: 'web', outcome: 'keep' }), (err) => err.code === 'bad_state' && /source is missing/.test(err.message));
+  e = rt(closeThread(e, { agent: 'web', outcome: 'keep', via: 'page' }));
+  assert.equal(e.reactions[0].state, 'handled');
+  assert.equal(e.threads[0].outcome, "Kept the developer's call.");
+  assert.equal(e.messages.at(-1).body, "Kept the developer's call.");
+});
+
+test('threadReply from the developer gives thread-reply to that agent only', () => {
+  let d = note(talk(), { text: 'Use the webhook.', via: 'page' });
+  d = openThread(d, { name: 'images', entry: 'm4-developer', body: 'Webhooks drop events.' });
+  d = openThread(d, { name: 'web', entry: 'm4-developer', body: 'We poll anyway.' });
+  const v = d.meta.version;
+  d = rt(threadReply(d, { agent: 'images', author: 'developer', body: 'Which  events?\n\nAll?', via: 'page', now }));
+  assert.deepEqual(d.threads[0].messages.at(-1), { author: 'developer', via: 'page', at: '2026-12-08T11:00Z', v: d.meta.version, body: 'Which  events?\n\nAll?' });
+  assert.deepEqual(changesFor(d, 'images', v), ['thread-reply m4-developer']);
+  assert.deepEqual(changesFor(d, 'web', v), []);
+  assert.deepEqual(changesFor(d, 'bff', v), []);
+  // Either side may reply again without waiting for the other.
+  d = threadReply(d, { agent: 'images', author: 'developer', body: 'And retries?', via: 'page' });
+  const w = d.meta.version;
+  d = threadReply(d, { author: 'images', body: 'Retries.' });
+  d = threadReply(d, { author: 'images', body: 'And timeouts.' });
+  assert.deepEqual(d.threads[0].messages.map((m) => [m.author, m.via]),
+    [['images', null], ['developer', 'page'], ['developer', 'page'], ['images', null], ['images', null]]);
+  assert.deepEqual(changesFor(d, 'images', w), []);
+  // Replies still work while paused.
+  d = threadReply(pause(d), { agent: 'web', author: 'developer', body: 'Noted.', via: 'page' });
+  assert.equal(d.threads[1].messages.length, 2);
+  assert.throws(() => threadReply(d, { agent: 'images', author: 'developer', body: 'x' }), (e) => e.code === 'bad_state' && /source is missing/.test(e.message));
+  assert.throws(() => threadReply(d, { agent: 'bff', author: 'developer', body: 'x', via: 'page' }), { code: 'bad_state' });
+  assert.throws(() => threadReply(d, { author: 'bff', body: 'x' }), { code: 'bad_state' });
+  assert.throws(() => threadReply(d, { agent: 'web', author: 'images', body: 'x' }), { code: 'bad_state' });
+  assert.throws(() => threadReply(d, { author: 'images', body: '' }), { code: 'bad_body' });
 });

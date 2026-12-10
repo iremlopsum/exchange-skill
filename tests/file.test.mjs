@@ -30,8 +30,8 @@ test('parse reads messages, questions, reactions, proposals and threads', () => 
   assert.equal(d.reactions[1].reason, 'Twelve hours is fine\nfor internal users.');
   assert.equal(d.reactions[1].state, 'handled');
   assert.equal(d.reactions[2].state, 'pending');
-  assert.deepEqual(d.proposals[0], { entry: 'm7-bff', state: 'approved', needs: ['web', 'images'], accepted: ['web', 'images'], by: 'm10-developer' });
-  assert.deepEqual(d.proposals[3], { entry: 'm16-bff', state: 'open', needs: ['web', 'images'], accepted: [], by: null });
+  assert.deepEqual(d.proposals[0], { entry: 'm7-bff', state: 'approved', needs: ['web', 'images'], accepted: ['web', 'images'], by: 'm10-developer', v: 25 });
+  assert.deepEqual(d.proposals[3], { entry: 'm16-bff', state: 'open', needs: ['web', 'images'], accepted: [], by: null, v: 36 });
   assert.equal(d.threads.length, 2);
   assert.equal(d.threads[0].agent, 'images');
   assert.equal(d.threads[0].v, 18);
@@ -89,6 +89,7 @@ test('parse throws bad_file on an unknown status, a bad participant state or a p
 test('parse refuses text it cannot place', () => {
   assert.throws(() => parse(fx('peer3.md').replace('- m2-web: up', '- m2-web: sideways')), { code: 'bad_file' });
   assert.throws(() => parse(fx('peer3.md').replace('- [open] m16-bff', '- [done] m16-bff')), { code: 'bad_file' });
+  assert.throws(() => parse(fx('peer3.md').replace('accepted by — · v36', 'accepted by —')), { code: 'bad_file' });
   assert.throws(() => parse(fx('peer3.md').replace('## Proposals', '## Plans')), { code: 'bad_file' });
   assert.throws(() => parse(fx('peer3.md').replace('## Reactions', '## Proposals')), { code: 'bad_file' });
   assert.throws(() => parse(fx('peer3.md').replace('### m3-images ·', '### m3-images')), { code: 'bad_file' });

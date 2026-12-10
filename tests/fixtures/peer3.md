@@ -32,10 +32,10 @@ Fixture text for how it works.
 
 ## Proposals
 
-- [approved] m7-bff: needs web, images; accepted by web, images; by m10-developer
-- [countered] m11-web: needs bff, images; accepted by bff; by m12-images
-- [waiting] m13-images: needs bff, web; accepted by bff, web
-- [open] m16-bff: needs web, images; accepted by —
+- [approved] m7-bff: needs web, images; accepted by web, images; by m10-developer · v25
+- [countered] m11-web: needs bff, images; accepted by bff; by m12-images · v28
+- [waiting] m13-images: needs bff, web; accepted by bff, web · v32
+- [open] m16-bff: needs web, images; accepted by — · v36
 
 ## Messages
 

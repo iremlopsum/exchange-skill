@@ -162,11 +162,11 @@ test('changesFor reads reactions, threads and proposals', () => {
   const at = (id) => d.messages.find((m) => m.id === id).v;
   // Task 3 writes these rows; here they are set by hand.
   d.proposals = [
-    { entry: 'm3-web', state: 'waiting', needs: ['bff', 'images'], accepted: ['bff', 'images'], by: null },
-    { entry: 'm4-images', state: 'approved', needs: ['bff', 'web'], accepted: [], by: 'm9-developer' },
-    { entry: 'm5-bff', state: 'sent-back', needs: ['web', 'images'], accepted: [], by: 'm10-developer' },
-    { entry: 'm6-images', state: 'waiting', needs: ['bff', 'web'], accepted: ['bff', 'web'], by: null },
-    { entry: 'm11-images', state: 'open', needs: ['bff', 'web'], accepted: [], by: null },
+    { entry: 'm3-web', state: 'waiting', needs: ['bff', 'images'], accepted: ['bff', 'images'], by: null, v: at('m7-bff') },
+    { entry: 'm4-images', state: 'approved', needs: ['bff', 'web'], accepted: [], by: 'm9-developer', v: at('m9-developer') },
+    { entry: 'm5-bff', state: 'sent-back', needs: ['web', 'images'], accepted: [], by: 'm10-developer', v: at('m10-developer') },
+    { entry: 'm6-images', state: 'waiting', needs: ['bff', 'web'], accepted: ['bff', 'web'], by: null, v: at('m8-web') },
+    { entry: 'm11-images', state: 'open', needs: ['bff', 'web'], accepted: [], by: null, v: at('m11-images') },
   ];
   d.reactions = [{ entry: 'm2-web', kind: 'down', state: 'pending', reason: null, v: at('m10-developer') },
     { entry: 'm3-web', kind: 'down', state: 'pending', reason: null, v: v }];

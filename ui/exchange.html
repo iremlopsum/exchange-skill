@@ -19,18 +19,20 @@
 <div class="layout">
   <main class="chat" id="chat" aria-live="polite"></main>
   <aside class="side" id="side">
+    <section class="thread" id="thread" hidden aria-label="Threads"></section>
     <div class="outline" id="outline"></div>
-    <section class="thread" id="thread" hidden aria-label="Direct thread"></section>
   </aside>
 </div>
 
 <div class="cmd"><div class="cmd-in"><div class="cmd-box">
   <p class="err" id="err" role="alert" hidden></p>
+  <ul class="ac" id="ac" role="listbox" aria-label="Participants" hidden></ul>
   <form id="form" autocomplete="off">
-    <input id="in" placeholder="Write a note to everyone, or type /pause, /continue, /answer, /rounds" aria-label="Note or command">
+    <input id="in" placeholder="Write a note, @name an agent, or type /pause, /answer, /remove" aria-label="Note or command" role="combobox" aria-autocomplete="list" aria-controls="ac" aria-expanded="false" aria-describedby="hint">
     <button type="button" class="btn opt" id="pausebtn">Pause</button>
     <button type="submit" class="btn">Save note</button>
   </form>
+  <p class="hint" id="hint" aria-live="polite" hidden></p>
 </div></div></div>
 
 <script type="module" src="/ui/app.js"></script>

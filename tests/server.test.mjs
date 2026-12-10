@@ -38,24 +38,87 @@ test('GET /health returns app exchange', async () => {
 test('POST note appends a developer note via page', async () => {
   const r = await action({ action: 'note', text: 'Keep failed jobs 7 days.' });
   assert.equal(r.status, 200);
-  const e = readExchange(id).blocks[0].entries.at(-1);
+  const e = readExchange(id).messages.at(-1);
   assert.deepEqual([e.author, e.via, e.body], ['developer', 'page', 'Keep failed jobs 7 days.']);
 });
 
-test('POST react down returns a doc with handling set', async () => {
-  const r = await action({ action: 'react', entry: 'b1-r1-bff', kind: 'down', reason: 'no' });
-  assert.equal(r.json().doc.meta.handling, 'b1-r1-bff');
+test('POST react down returns a doc with a pending 👎 from the page', async () => {
+  const r = await action({ action: 'react', entry: 'm1-bff', kind: 'down', reason: 'no' });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.json().doc.reactions.map((x) => [x.entry, x.kind, x.state, x.reason]), [['m1-bff', 'down', 'pending', 'no']]);
 });
 
-test('POST rounds with max unlimited sets max_rounds', async () => {
-  await action({ action: 'rounds', max: 'unlimited' });
-  assert.equal(readExchange(id).meta.max_rounds, 'unlimited');
+test('POST rounds is an unknown action', async () => {
+  const r = await action({ action: 'rounds', max: 'unlimited' });
+  assert.equal(r.status, 400);
+  assert.equal(r.json().code, 'bad_action');
 });
 
-test('POST approve while open returns 409 bad_state', async () => {
+test('POST approve with an entry approves that proposal and keeps the exchange open', async () => {
+  await mutate(id, (d) => S.post(d, { name: 'web', body: 'Plan: web builds the form.', tag: 'proposal' }));
+  const r = await action({ action: 'approve', entry: 'm2-web' });
+  assert.equal(r.status, 200);
+  const d = readExchange(id);
+  assert.equal(d.meta.status, 'open');
+  assert.deepEqual([d.proposals[0].state, d.proposals[0].by], ['approved', 'm3-developer']);
+  const m = d.messages.at(-1);
+  assert.deepEqual([m.author, m.tag, m.ref, m.via], ['developer', 'approve', 'm2-web', 'page']);
+});
+
+test('POST approve without an entry returns 409 bad_state', async () => {
   const r = await action({ action: 'approve' });
   assert.equal(r.status, 409);
   assert.equal(r.json().code, 'bad_state');
+});
+
+test('POST sendback stores the note word for word and keeps the exchange open', async () => {
+  await mutate(id, (d) => S.post(d, { name: 'web', body: 'Plan A', tag: 'proposal' }));
+  const r = await action({ action: 'sendback', entry: 'm2-web', text: 'Split the *migration* out.' });
+  assert.equal(r.status, 200);
+  const d = readExchange(id);
+  assert.deepEqual([d.meta.status, d.proposals[0].state], ['open', 'sent-back']);
+  assert.deepEqual([d.messages.at(-1).body, d.messages.at(-1).via], ['Split the *migration* out.', 'page']);
+});
+
+test('POST reply needs an agent when two threads are open', async () => {
+  await mutate(id, (d) => S.openThread(d, { name: 'web', entry: 'm1-bff', body: 'I disagree.' }));
+  await mutate(id, (d) => S.openThread(d, { name: 'images', entry: 'm1-bff', body: 'Me too.' }));
+  const r = await action({ action: 'reply', body: 'Why?' });
+  assert.equal(r.status, 409);
+  assert.equal(r.json().code, 'bad_state');
+  const ok = await action({ action: 'reply', agent: 'images', body: 'Why, images?' });
+  assert.equal(ok.status, 200);
+  const t = readExchange(id).threads.find((x) => x.agent === 'images');
+  assert.deepEqual(t.messages.at(-1), { ...t.messages.at(-1), author: 'developer', via: 'page', body: 'Why, images?' });
+  assert.equal(readExchange(id).threads.find((x) => x.agent === 'web').messages.length, 1);
+});
+
+test('POST reply and keep go to the only open thread when no agent is given', async () => {
+  await mutate(id, (d) => S.openThread(d, { name: 'web', entry: 'm1-bff', body: 'I disagree.' }));
+  assert.equal((await action({ action: 'reply', body: 'Go on.' })).status, 200);
+  assert.equal((await action({ action: 'keep', text: 'Stay with REST.' })).status, 200);
+  const t = readExchange(id).threads[0];
+  assert.equal(t.messages.at(-1).body, 'Go on.');
+  assert.match(t.outcome, /^Kept the developer's call\. "Stay with REST\."$/);
+});
+
+test('POST yield with an agent closes that thread', async () => {
+  await mutate(id, (d) => S.openThread(d, { name: 'web', entry: 'm1-bff', body: 'I disagree.' }));
+  await mutate(id, (d) => S.openThread(d, { name: 'images', entry: 'm1-bff', body: 'Me too.' }));
+  assert.equal((await action({ action: 'yield', agent: 'web' })).status, 200);
+  const d = readExchange(id);
+  assert.deepEqual(d.threads.map((t) => [t.agent, t.outcome]), [['web', 'The agent was right.'], ['images', null]]);
+});
+
+test('POST remove marks the participant left', async () => {
+  const r = await action({ action: 'remove', name: 'images' });
+  assert.equal(r.status, 200);
+  assert.equal(readExchange(id).participants.find((p) => p.name === 'images').state, 'left');
+});
+
+test('POST pause then continue toggles the status', async () => {
+  assert.equal((await action({ action: 'pause' })).json().doc.meta.status, 'paused');
+  assert.equal((await action({ action: 'continue' })).json().doc.meta.status, 'open');
 });
 
 test('POST with Origin http://evil.example returns 403', async () => {
@@ -94,5 +157,5 @@ test('the events stream emits change after a CLI post', async () => {
   });
   await new Promise((r) => setTimeout(r, 300));
   await mutate(id, (d) => S.post(d, { name: 'web', body: 'hello' }));
-  assert.match(await got, /"version":1/);
+  assert.match(await got, new RegExp(`"version":${readExchange(id).meta.version}`));
 });

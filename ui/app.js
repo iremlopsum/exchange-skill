@@ -12,6 +12,7 @@ let doc = null;
 let whyOpen = null; // message id whose "say why" box is open
 let sendBackOpen = null; // proposal id whose "send back" box is open
 let threadSel = null; // agent whose thread tab is selected
+let threadShown = false; // on narrow screens the thread pane opens only on request
 const drafts = {}; // unsent thread replies, by agent
 let firstRender = true;
 
@@ -213,7 +214,12 @@ function drawSide() {
 function drawThread() {
   const open = openThreads();
   const pane = $('#thread');
-  $('#side').classList.toggle('has-thread', open.length > 0);
+  const btn = $('#threadsbtn');
+  if (!open.length) threadShown = false;
+  $('#side').classList.toggle('show-thread', threadShown);
+  btn.hidden = !open.length;
+  btn.textContent = `${open.length} thread${open.length > 1 ? 's' : ''}`;
+  btn.setAttribute('aria-expanded', String(threadShown));
   pane.hidden = !open.length;
   if (!open.length) { pane.innerHTML = ''; threadSel = null; return; }
   if (!open.some((t) => t.agent === threadSel)) threadSel = open[0].agent;
@@ -221,15 +227,39 @@ function drawThread() {
   const quoted = byId(t.entry);
   pane.style.cssText = colorVars(t.agent);
   const tabs = `<div class="tabs" role="tablist" aria-label="Open threads">${open.map((x) => `<button role="tab" style="${colorVars(x.agent)}" aria-selected="${x.agent === threadSel}" data-tab="${esc(x.agent)}">${avatar(x.agent)}${esc(x.agent)}</button>`).join('')}</div>`;
-  pane.innerHTML = `${tabs}<header><b>${esc(t.agent)} wants to talk it through</b><span>About ${ref(t.entry)}. The others carry on meanwhile.</span></header>
+  pane.innerHTML = `${tabs}<header><button class="btn t-hide" data-hide-thread="1">Hide</button><b>${esc(t.agent)} wants to talk it through</b><span>About ${ref(t.entry)}. The others carry on meanwhile.</span></header>
     <div class="t-body">${quoted ? `<div class="t-quote">${esc(quoted.body.slice(0, 160))}${quoted.body.length > 160 ? '…' : ''}</div>` : ''}
     ${t.messages.map((msg) => `<div class="t-msg ${msg.author === 'developer' ? 'you' : ''}"><span class="meta">${msg.author === 'developer' ? 'You' : esc(msg.author)}</span>${md(msg.body)}</div>`).join('')}</div>
-    <div class="t-input"><textarea id="t-in" placeholder="Reply to ${esc(t.agent)}" aria-label="Reply to ${esc(t.agent)}"></textarea>
+    <div class="t-input"><textarea id="t-in" data-agent="${esc(t.agent)}" placeholder="Reply to ${esc(t.agent)}" aria-label="Reply to ${esc(t.agent)}"></textarea>
       <div class="t-actions"><button class="btn" data-act="reply">Send</button><button class="btn" data-act="keep">Keep my call</button><button class="btn solid" data-act="yield">You're right, continue</button></div></div>`;
   $('#t-in').value = drafts[t.agent] ?? '';
 }
 
+// The selector that finds a focused text box again after a redraw, or null for anything else.
+// The thread box carries its agent, so a cursor never jumps into another agent's thread.
+function focusKey(el) {
+  if (!el?.matches?.('input, textarea')) return null;
+  if (el.id === 't-in') return `#t-in[data-agent="${el.dataset.agent}"]`;
+  if (el.dataset.why) return `[data-why="${el.dataset.why}"]`;
+  if (el.dataset.sb) return `[data-sb="${el.dataset.sb}"]`;
+  return null;
+}
+
+// A redraw from the event stream replaces the chat and thread markup while the developer may be
+// typing in it, so the focus, caret and scroll of that box are put back afterwards.
 function draw() {
+  const el = document.activeElement, key = focusKey(el);
+  const caret = key && [el.selectionStart, el.selectionEnd, el.selectionDirection, el.scrollTop];
+  redraw();
+  const back = key && document.querySelector(key);
+  if (back && back !== document.activeElement) {
+    back.focus({ preventScroll: true });
+    back.setSelectionRange(caret[0], caret[1], caret[2]);
+    back.scrollTop = caret[3];
+  }
+}
+
+function redraw() {
   drawBar();
   const whyVal = whyOpen ? document.querySelector(`[data-why="${whyOpen}"]`)?.value : null;
   const sbVal = sendBackOpen ? document.querySelector(`[data-sb="${sendBackOpen}"]`)?.value : null;
@@ -299,6 +329,9 @@ document.addEventListener('click', async (ev) => {
     await sendBack(d.sendBack);
   } else if (d.remove) {
     await removeParticipant(d.remove);
+  } else if (d.hideThread || b.id === 'threadsbtn') {
+    threadShown = b.id === 'threadsbtn' ? !threadShown : false;
+    drawThread();
   } else if (d.tab) {
     threadSel = d.tab;
     drawThread();

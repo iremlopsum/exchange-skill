@@ -135,6 +135,8 @@ a.ref:hover{text-decoration-color:currentColor}
 .tabs button[aria-selected=true]{color:var(--c);border-bottom-color:var(--c)}
 .tabs button:hover{color:var(--text)}
 .thread header{padding:14px 16px;border-bottom:1px solid var(--line)}
+.threads-btn,.t-hide{display:none}
+.t-hide{float:right;margin:-2px 0 0 8px}
 .thread header b{display:block;font-weight:500;color:var(--c)}
 .thread header span{color:var(--muted);font-size:13px}
 .t-body{padding:14px 16px;display:grid;gap:12px}
@@ -181,8 +183,10 @@ a.ref:hover{text-decoration-color:currentColor}
 @media (max-width:1060px){
   .layout,.cmd-in{grid-template-columns:minmax(0,1fr)}
   .side{display:none}
-  .side.has-thread{display:block;position:fixed;inset:auto 12px 90px 12px;top:auto;padding:0;z-index:7;max-height:70vh}
-  .side.has-thread>.outline{display:none}
+  /* Threads don't pause anything in v5, so the pane covers the chat only when the developer opens it. */
+  .side.show-thread{display:block;position:fixed;inset:auto 12px 90px 12px;top:auto;padding:0;z-index:7;max-height:70vh}
+  .side.show-thread>.outline{display:none}
+  .threads-btn:not([hidden]),.t-hide{display:inline-flex}
   .msg{max-width:94%}
 }
 @media (max-width:560px){.layout{padding:0 14px}.cmd{left:12px;right:12px}.cmd .opt{display:none}.bar .grow{display:none}}

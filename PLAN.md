@@ -53,7 +53,7 @@
     howItWorks: string,
     questions: [{ id, state, from, after, text, answer }],   // after: message id or null; answer: developer message id or null
     reactions: [{ entry, kind, state, reason, v }],          // state: null | pending | handled
-    proposals: [{ entry, state, needs: [name], accepted: [name], by }], // state: open | waiting | approved | sent-back | countered; by: closing message id or null
+    proposals: [{ entry, state, needs: [name], accepted: [name], by, v }], // v: version of the last state change // state: open | waiting | approved | sent-back | countered; by: closing message id or null
     messages: [{ id, n, author, tag, ref, via, at, v, body }],
     threads: [{ entry, agent, outcome, v, messages: [{ author, via, at, v, body }] }],
   }
@@ -224,7 +224,7 @@
 
 **Interfaces:**
 - Produces: `migrateDoc(v4doc) -> Doc`, `migrateAll(dir) -> [{ id, result: 'migrated' | 'already-v5' | 'error', message? }]`. CLI `migrate` prints one line per file.
-- Rules (from DESIGN.md "Migrating v4 exchanges"): entries in file order across blocks become `m<n>-<author>`; `pass` entries are dropped; `summary` becomes a plain message; `ack` keeps its tag with `ref` set to the 👎'd entry; reactions, questions (`after` = the new id of the last entry before the question's block/round, or `none`) and threads get their ids rewritten; `open`, `questions`, `plan` → `open`; `plan` and `agreed` turn `## Outcome` into a proposal row (`waiting` for `plan`, `approved` for `agreed`) pointing at the last `proposal` entry; `agreed` → `closed`; queued 👎 → `pending`. Every participant state becomes `rejoin`, except in `closed` exchanges. Times are `created` for every migrated message; `v` is the migrated file's version for all items. `status_v` = that version.
+- Rules (from DESIGN.md "Migrating v4 exchanges"): entries in file order across blocks become `m<n>-<author>`; `pass` entries are dropped; `summary` becomes a plain message; `ack` keeps its tag with `ref` set to the 👎'd entry; reactions, questions (`after` = the new id of the last entry before the question's block/round, or `none`) and threads get their ids rewritten; `open`, `questions`, `plan` → `open`; `plan` and `agreed` turn `## Outcome` into a proposal row (`waiting` for `plan`, `approved` for `agreed`) pointing at the last `proposal` entry; `agreed` → `closed`; queued 👎 → `pending`. Every participant state becomes `rejoin`, except in `closed` exchanges. Every proposal row it creates gets a `v`. Times are `created` for every migrated message; `v` is the migrated file's version for all items. `status_v` = that version.
 - Writes `<id>.v4.md` next to the file first, never overwriting one that exists, then writes the v5 file atomically.
 
 - [ ] **Step 1: Write the failing tests** in `tests/migrate.test.mjs`, using `tests/fixtures/v4-full.md` (and a copy with `status: plan` for the waiting case):

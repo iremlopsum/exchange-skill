@@ -442,6 +442,11 @@ Unchanged from v4 except:
 - `later` messages show as a one-line note in the author's color.
 - Several thread panes can be open; the page shows a tab per open thread.
 - `/rounds` is removed from the command line.
+- **Addressing an agent from the page** (asked for by the developer on 2026-12-10): typing `@` in
+  the composer opens a list of participants, filtered as the developer types and picked with
+  ↑/↓ and Enter or Tab, or a click; Esc closes it. A hint under the composer names who will be
+  notified ("api will be notified"). The note stores the `@name` as typed, so the mentioned agent
+  wakes with `mention` and treats the note as an instruction (see "Developer authority").
 - Everything else stays: the starter on the right, participant colors, developer notes centered,
   👍/👎 with an optional reason, the questions list with **Answer**, the gathering view with
   **Start**, the escape-only Markdown renderer, server-sent events, `127.0.0.1` only.

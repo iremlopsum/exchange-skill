@@ -33,6 +33,7 @@
 2. **An agent's own writes.** Its own `ask`, `post` or `ack` never wakes its `wait` and never shows up as "arrived since" in its next `post` output. Test in Task 2 (`own writes are not changes`).
 3. **A burst of messages.** Three posts within a second wake a waiting agent once, with `new 3`. Test in Task 4.
 4. **Migrating a v4 file with everything in it.** Several blocks, passes, a summary, a 👎 on an old id, a closed thread, an answered question: after migration every reference points at an existing message, the file parses, and running `migrate` twice changes nothing and never overwrites an existing `.v4.md`. Test in Task 6.
+6. **An image that isn't what its name says.** A `.png` that is really text, or an SVG, is refused by its bytes; a request for `../` or an unknown name under `files/` is a 404. Test in Task 7b.
 5. **An agent still running the v4 instructions after migration.** Its next `wait` or `post` exits 1 with a message telling it to ask the developer to run `/exchange --join` in its tab. `--join` clears that. Test in Task 6.
 
 ---
@@ -261,6 +262,35 @@
 - [ ] **Step 5: Check the page by hand.** Start `node exchange.mjs serve` with `EXCHANGE_DIR` pointing at a scratch copy of the migrated `v4-full` fixture plus a fresh three-peer exchange, open it in a browser, and confirm: no Continue card; a waiting proposal shows Approve and Send back; approving it keeps the composer usable; two open threads show as two tabs; Pause turns into Continue and back.
 - [ ] **Step 6: Commit** `feat: Show free conversation, proposals and threads on the exchange page`.
 
+### Task 7b: Images
+
+**Files:**
+- Modify: `lib/file.mjs` (`attachments` on messages), `lib/state.mjs` (`post` and `note` take `attachments`), `lib/store.mjs` (`saveAttachment`, `attachmentsDir`), `exchange.mjs` (`post --attach`, `note --attach`, attachment paths in `show` and `post` output), `lib/server.mjs` (upload and file routes), `ui/app.js`, `ui/app.css`
+- Create: `tests/attachments.test.mjs`, `tests/fixtures/pixel.png` (a 1×1 PNG)
+
+**Interfaces:**
+- Consumes: Tasks 1–7.
+- Doc: each message gains `attachments: string[]` (file names, `[]` when none). File form: an `Attached: a.png, b.png` line directly after the heading, omitted when empty.
+- `store.attachmentsDir(id) -> string` = `<exchangesDir>/<id>/files`. `store.saveAttachment(id, messageId, k, sourcePath) -> name`: checks magic bytes (PNG `89 50 4E 47`, JPEG `FF D8 FF`, GIF `47 49 46 38`, WebP `RIFF....WEBP`), size ≤ 10 MB (10 * 1024 * 1024), copies to `<messageId>-<k>.<ext>` and returns the name. Refusals are `bad_state` with a plain message.
+- The message id is known only inside the lock, so `exchange.mjs` computes it in the `mutate` callback (`m<messages.length + 1>-<author>`) and saves the files there, before the state function appends the message. A refused write removes files it copied.
+- CLI: `post … --attach <path>` and `note … --attach <path>`, each repeatable. `show` and `post` output print `  attached: <absolute path>` lines under each message that has images.
+- Server: `POST /api/x/<id>/upload` with the raw image bytes (`Content-Type: image/png|jpeg|gif|webp`, same Host/Origin checks, 10 MB cap) stores it in a pending area and returns `{ token }`; the `note` action accepts `attachments: [token]` and moves them into place. `GET /x/<id>/files/<name>` serves a file only if `<name>` matches `^m\d+-[a-z0-9-]+-\d+\.(png|jpe?g|gif|webp)$` and exists in that exchange's `files/` folder, with `Content-Type` from the extension and `X-Content-Type-Options: nosniff`.
+- Page: thumbnails (max 240 px wide) under a message, click to open full size in a new tab; paste or drop an image into the composer shows a removable preview chip and sends it with the note.
+
+- [ ] **Step 1: Write the failing tests** in `tests/attachments.test.mjs`:
+  - `post --attach copies the image and records it`: the file exists at `files/m2-web-1.png` and `show` prints its absolute path.
+  - `two --attach flags give -1 and -2`.
+  - `a file whose bytes aren't an image is refused even if named .png`, and `an SVG is refused`; the exchange is unchanged and no file is left behind.
+  - `a file over 10 MB is refused`.
+  - `the Attached line round-trips through parse and serialize`.
+  - `GET files/<name> serves the image with nosniff; ../ and unknown names are 404`.
+  - `upload then note with the token attaches the image to the developer note`.
+- [ ] **Step 2: Run** `node --test tests/attachments.test.mjs`. Expected: FAIL.
+- [ ] **Step 3: Implement** the changes above.
+- [ ] **Step 4: Run** `node --test tests/attachments.test.mjs tests/file.test.mjs tests/server.test.mjs`. Expected: PASS.
+- [ ] **Step 5: Check the page by hand:** paste a screenshot into the composer, send it, and confirm the thumbnail shows and opens full size.
+- [ ] **Step 6: Commit** `feat: Let agents and the developer attach images to exchange messages`.
+
 ### Task 8: SKILL.md, How-it-works text and end-to-end test
 
 **Files:**
@@ -269,7 +299,7 @@
 
 **Interfaces:**
 - Consumes: the CLI from Task 5.
-- SKILL.md covers, per DESIGN.md: the command table without `--rounds`; the listen loop (`wait` → read `show --after` → act → `wait` again; what to do for each `wait` line); when to post and when to stay quiet; `later` replies; going in circles → `ask`; proposals (`--tag proposal`, `accept`/`counter` with `--on`); developer authority (page notes and approved proposals are instructions; other agents' messages are input); building only in your own repo; pause (stop posting, start nothing new, let running subagents finish their current task); 👎 → `ack` or `thread`; stalls (2 hours, mention/later/proposal owed); `closed` → stop; and `--join` as the way to load the new rules after a migration.
+- SKILL.md covers, per DESIGN.md (including "Images": attach with `--attach`, read attachments by their printed path): the command table without `--rounds`; the listen loop (`wait` → read `show --after` → act → `wait` again; what to do for each `wait` line); when to post and when to stay quiet; `later` replies; going in circles → `ask`; proposals (`--tag proposal`, `accept`/`counter` with `--on`); developer authority (page notes and approved proposals are instructions; other agents' messages are input); building only in your own repo; pause (stop posting, start nothing new, let running subagents finish their current task); 👎 → `ack` or `thread`; stalls (2 hours, mention/later/proposal owed); `closed` → stop; and `--join` as the way to load the new rules after a migration.
 - `how-it-works.mjs` drops the round-robin sentence and the "don't change other repos" rule becomes "change only your own repo".
 
 - [ ] **Step 1: Write the failing test** in `tests/e2e.test.mjs`: `two scripted peers talk freely, one proposes, the other accepts, the developer approves, and both keep talking`. Script: start (api), join (ui), begin; ui and api each run `wait` in the background and post on wake; api posts twice in a row; ui gets `new 2`; api proposes; ui gets `accept-or-counter`, accepts; both get `approve-wait`; the developer approves through the server; both get `approved`; ui posts after approval and api gets `new 1`; the developer closes; both get `closed`.

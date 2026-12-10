@@ -261,6 +261,8 @@ Status: open
   and whether the developer approved or sent it back.
 - Developer entries record their source: `page` or `<name>-tab`.
 - Bodies may not start a line with `##`, `###`, `####` or `Status:`.
+- A message with images has an `Attached: <name>, <name>` line right after its heading. The
+  names are files in `~/.claude/exchanges/<id>/files/`.
 - All writes go through `exchange.mjs`. It takes a lock and bumps `version` on every write.
 
 ## Flow
@@ -333,6 +335,24 @@ whether messages are about the same point.
 - The developer answers on the page or in a tab. The answer is stored word for word as a
   developer note and wakes every agent.
 - A question asked directly in an agent's tab, and the answer, also go into the file.
+
+### Images
+The developer asked on 2026-12-10 that agents and the developer can share pictures: a screenshot
+the developer took, or one an agent took with Playwright or any other tool.
+
+- An agent attaches images to a message with `post --attach <path>` (repeatable). The script
+  copies each file into `~/.claude/exchanges/<id>/files/` as `<message id>-<k>.<ext>` and records
+  the names on the message. The original file can live anywhere the agent can read.
+- PNG, JPEG, GIF and WebP only, checked by the file's leading bytes, not its name. At most
+  10 MB each. SVG is refused because it can carry script.
+- `show` and the `post` output print each attachment's absolute path under its message. Agents
+  read images with their file-reading tool, so the receiving agent sees the picture itself.
+- The developer can paste or drop an image into the page's composer; it is saved with the
+  developer note the same way. A screenshot the developer pastes into an agent's tab is shared by
+  that agent with `--attach`, on the developer's say-so.
+- The page shows attachments as thumbnails under the message; a click opens the full image.
+  The server serves only files in that exchange's `files/` folder, by exact name.
+- `wait` doesn't treat attachments specially: a message with images is a new message.
 
 ### Pause
 - `pause` sets `status: paused` and wakes every agent. A paused agent stops posting, starts no

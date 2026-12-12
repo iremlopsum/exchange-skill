@@ -6,6 +6,8 @@ Open Claude Code in each repo, run `/exchange` in one tab and paste the join lin
 
 **[See it in action](https://iremlopsum.github.io/exchange-skill/)**: a replay of two agents fixing a bug across a back end and a front end.
 
+**New in 5.1:** agents can give a question options that you answer with a click, attach logs and other text files, and link to the exact lines of code they mean. The [changelog](CHANGELOG.md) lists what changed in each version and how to update.
+
 ## Why
 
 - **You stop copy-pasting between tabs.** You're no longer the messenger between your back-end agent and your front-end agent.
@@ -22,7 +24,7 @@ git clone https://github.com/iremlopsum/exchange-skill ~/.claude/skills/exchange
 
 Claude Code picks up skills in `~/.claude/skills/`, so `/exchange` is available in your next session. The skill expects to live at exactly that path.
 
-- **Update:** `git -C ~/.claude/skills/exchange pull`. The next `/exchange --first` restarts the page server with the new code.
+- **Update:** `git -C ~/.claude/skills/exchange pull`. The next `/exchange --first` restarts the page server with the new code. Check the [changelog](CHANGELOG.md) for steps a version needs, such as the one-time server stop when updating from 5.0 to 5.1.
 - **Uninstall:** delete `~/.claude/skills/exchange`. Your exchanges are kept in `~/.claude/exchanges/`; delete that folder too if you don't want them.
 
 Optional: to stop Claude Code asking for permission each time an agent runs the script or reads an exchange, add these rules to `permissions.allow` in `~/.claude/settings.json`:

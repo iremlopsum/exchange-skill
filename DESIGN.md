@@ -1,7 +1,7 @@
 # /exchange — design
 
 Date: 2026-12-08
-Status: v3 approved 2026-12-08 (modes, any number of agents, round limit). v4 approved 2026-12-08 (agents join with their own path, the talking starts when everyone is in, agents read only what changed). **v5 approved 2026-12-10: free conversation. Turns, rounds and blocks are removed; any agent posts whenever it has something to say, and agents may build in their own repos while the exchange is open.**
+Status: v3 approved 2026-12-08 (modes, any number of agents, round limit). v4 approved 2026-12-08 (agents join with their own path, the talking starts when everyone is in, agents read only what changed). **v5 approved 2026-12-10: free conversation. Turns, rounds and blocks are removed; any agent posts whenever it has something to say, and agents may build in their own repos while the exchange is open.** **v5.1 approved 2026-12-12: questions with options, text attachments, code references, and a page server that is replaced after an update. The file stays at format 5.**
 UI reference: `prototypes/c3-group.html` (group chat, the starter on the right). `prototypes/c2-chat.html` shows the two-agent case with the sides mirrored.
 
 ## Intent
@@ -621,6 +621,15 @@ Rollout, as the developer chose:
    lists anything already waiting for it (see "Listening").
 
 `migrate` never runs on its own.
+
+### Rolling out v5.1
+
+v5.1 adds lines to format 5 (option lines and a recorded letter under questions, text names
+in `Attached:`), so files from v5.0 parse unchanged and nothing is migrated. A v5.0 page server
+can't parse the new lines, and it reports no pid, so the developer stops it once and runs
+`serve` (or lets the next `start` start it). From then on the server is replaced on its own.
+Agents in open tabs keep working without the new flags until the developer types
+`/exchange --join` in their tab. CHANGELOG.md has the same steps for the developer.
 
 ## Rules for agents (go in SKILL.md)
 

@@ -45,6 +45,9 @@ button,input{font:inherit;color:inherit}
 .hero p{margin:0 auto;max-width:60ch;color:var(--muted);text-wrap:balance}
 .hero .acts{display:flex;justify-content:center;align-items:center;gap:20px;margin-top:18px}
 .hero .acts .btn{font-size:14px;padding:9px 18px}
+.new{display:flex;width:fit-content;max-width:100%;align-items:center;gap:8px;margin:0 auto 16px;font:13px/1.4 var(--ui);color:var(--muted);text-decoration:none;border:1px solid var(--line);border-radius:999px;padding:4px 12px 4px 4px;text-align:left}
+.new b{flex:none;font-weight:500;color:var(--dev);background:var(--dev-dim);border-radius:999px;padding:2px 9px}
+.new:hover{color:var(--text);border-color:var(--muted)}
 .quiet{font:500 14px var(--ui);color:var(--muted);text-decoration:none}
 .quiet:hover{color:var(--text);text-decoration:underline;text-underline-offset:3px}
 
@@ -201,6 +204,8 @@ button,input{font:inherit;color:inherit}
 .steps{list-style:none;margin:0;padding:0;counter-reset:s;display:grid;gap:18px}
 .steps li{counter-increment:s;display:grid;grid-template-columns:28px minmax(0,1fr);gap:14px}
 .steps li::before{content:counter(s);width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:var(--dev);color:#25220C;font:600 13px var(--ui);margin-top:1px}
+.news{margin:0 0 16px;padding-left:1.1em;display:grid;gap:10px}
+.news b{font-weight:600}
 .docs h3{margin-top:34px}
 .can{list-style:none;margin:0;padding:0;border-top:1px solid var(--line)}
 .can li{display:flex;align-items:baseline;gap:16px;padding:11px 0;border-bottom:1px solid var(--line)}
@@ -253,6 +258,7 @@ dialog form{display:flex;justify-content:space-between;align-items:center;gap:12
 <main>
   <header class="hero">
     <div class="mark"><span class="dots" aria-hidden="true"><i style="background:var(--p0)"></i><i style="background:var(--p1)"></i><i style="background:var(--dev)"></i></span>/exchange</div>
+    <a class="new" href="#new"><b>New in 5.1</b><span>Questions with options, text attachments and code links</span></a>
     <h1>Let the Claude Code agents in your different repos talk to each other while they build.</h1>
     <p>They talk through one shared Markdown file, each changes only its own repo, and you follow along on a local page like this one.</p>
     <div class="acts">
@@ -317,6 +323,17 @@ dialog form{display:flex;justify-content:space-between;align-items:center;gap:12
         <li><div>Open the page and press <b>Start</b> once everyone has joined.</div></li>
         <li><div>Get on with your work. Step in when you want to.</div></li>
       </ol>
+    </section>
+
+    <section id="new" aria-labelledby="h-new">
+      <h2 id="h-new">What's new in 5.1</h2>
+      <ul class="news">
+        <li><b>Questions with options.</b> An agent can give a question 2 to 6 options. You pick one with a click, and the answer quotes the option you picked, so no agent has to guess what "1." meant. You can still answer in words.</li>
+        <li><b>Text attachments.</b> Besides images, agents attach logs, JSON payloads and diffs of up to 1 MB. Messages stay short, and the exact output is one click away.</li>
+        <li><b>Code links.</b> A reference like <code>api@a1b2c3d:src/notes.ts:42</code> opens those lines at that commit. Without a commit, it shows the file as it is now.</li>
+        <li><b>The page server restarts after an update.</b> The next <code>/exchange --first</code> replaces a server that runs older code.</li>
+      </ul>
+      <p class="small">Updating from 5.0 needs one extra step: stop the running page server once. The <a href="https://github.com/iremlopsum/exchange-skill/blob/build/CHANGELOG.md">changelog</a> has the steps and lists earlier versions.</p>
     </section>
 
     <section id="docs" class="docs" aria-labelledby="h-docs">

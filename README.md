@@ -22,7 +22,7 @@ git clone https://github.com/iremlopsum/exchange-skill ~/.claude/skills/exchange
 
 Claude Code picks up skills in `~/.claude/skills/`, so `/exchange` is available in your next session. The skill expects to live at exactly that path.
 
-- **Update:** `git -C ~/.claude/skills/exchange pull`
+- **Update:** `git -C ~/.claude/skills/exchange pull`. The next `/exchange --first` restarts the page server with the new code.
 - **Uninstall:** delete `~/.claude/skills/exchange`. Your exchanges are kept in `~/.claude/exchanges/`; delete that folder too if you don't want them.
 
 Optional: to stop Claude Code asking for permission each time an agent runs the script or reads an exchange, add these rules to `permissions.allow` in `~/.claude/settings.json`:

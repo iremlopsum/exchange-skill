@@ -5,7 +5,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
-import { startServer, ensureServer } from '../lib/server.mjs';
+import { startServer, ensureServer, buildId } from '../lib/server.mjs';
 import { createExchange, mutate, readExchange } from '../lib/store.mjs';
 import * as S from '../lib/state.mjs';
 import { peers, joinAll } from './helpers/docs.mjs';
@@ -31,9 +31,10 @@ function raw(method, path, { headers = {}, body } = {}) {
 }
 const action = (payload, headers = {}) => raw('POST', `/api/x/${id}/action`, { headers: { 'content-type': 'application/json', ...headers }, body: payload });
 
-test('GET /health returns app exchange and format 5', async () => {
+test('GET /health returns app exchange, format 5, the build of the code it runs and its pid', async () => {
   const r = await raw('GET', '/health');
-  assert.deepEqual(r.json(), { app: 'exchange', format: 5 });
+  assert.deepEqual(r.json(), { app: 'exchange', format: 5, build: buildId(), pid: process.pid });
+  assert.match(buildId(), /^[0-9a-f]{12}$/);
 });
 
 // A stand-in for another page server on a random port, answering /health with `body`.
@@ -52,9 +53,41 @@ test('ensureServer refuses an older page server that has no format 5', async () 
   } finally { old.close(); }
 });
 
-test('ensureServer reports a format 5 page server as running', async () => {
-  const cur = await fakeServer({ app: 'exchange', format: 5 });
+test('ensureServer reports a page server running this build as running', async () => {
+  const cur = await fakeServer({ app: 'exchange', format: 5, build: buildId(), pid: 1 });
   try { assert.equal(await ensureServer(cur.address().port), 'running'); } finally { cur.close(); }
+});
+
+test('ensureServer refuses a format 5 page server from before builds were reported', async () => {
+  const old = await fakeServer({ app: 'exchange', format: 5 });
+  const p = old.address().port;
+  try {
+    await assert.rejects(ensureServer(p), (e) => e.code === 'old_server'
+      && e.message === `An older exchange page server is running on port ${p}. Stop it and run \`exchange.mjs serve\`.`);
+  } finally { old.close(); }
+});
+
+test('ensureServer stops a page server running an older build and starts this one', async () => {
+  const src = `require('http').createServer((q, s) => s.end(JSON.stringify({ app: 'exchange', format: 5, build: 'older', pid: process.pid })))
+    .listen(0, '127.0.0.1', function () { console.log(this.address().port); });`;
+  const child = spawn(process.execPath, ['-e', src]);
+  const p = Number(await new Promise((ok) => child.stdout.once('data', (d) => ok(String(d).trim()))));
+  const exited = new Promise((ok) => child.on('exit', ok));
+  let started = null;
+  try {
+    assert.equal(await ensureServer(p), 'started');
+    await exited;
+    started = await new Promise((ok, fail) => http.get({ host: '127.0.0.1', port: p, path: '/health', headers: { host: `127.0.0.1:${p}` } }, (res) => {
+      let d = '';
+      res.on('data', (c) => (d += c));
+      res.on('end', () => ok(JSON.parse(d)));
+    }).on('error', fail));
+    assert.equal(started.build, buildId());
+    assert.notEqual(started.pid, child.pid);
+  } finally {
+    child.kill();
+    if (started) process.kill(started.pid);
+  }
 });
 
 test('serve exits 1 with the older-server message when a v4 server holds the port', async () => {

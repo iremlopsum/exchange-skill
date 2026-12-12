@@ -518,6 +518,12 @@ Unchanged from v4 except:
   ↑/↓ and Enter or Tab, or a click; Esc closes it. A hint under the composer names who will be
   notified ("api will be notified"). The note stores the `@name` as typed, so the mentioned agent
   wakes with `mention` and treats the note as an instruction (see "Developer authority").
+- **The server after an update** (v5.1). The server is a long-running process, so after an
+  update it would keep parsing with the old code and refuse files that use the new lines.
+  `/health` reports `build`, a hash of `lib/*.mjs` taken when the server started, and its `pid`.
+  `ensureServer` (run by `start` and `serve`) compares the build with the code on disk; when they
+  differ, it stops that pid and starts a new server. A v4 server, or a v5.0 server that reports
+  no pid, can't be stopped from here, so it gets the "older page server" message as before.
 - Everything else stays: the starter on the right, participant colors, developer notes centered,
   👍/👎 with an optional reason, the questions list with **Answer**, the gathering view with
   **Start**, the escape-only Markdown renderer, server-sent events, `127.0.0.1` only.

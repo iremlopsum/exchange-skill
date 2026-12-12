@@ -21,7 +21,7 @@ const idx = (name) => names().indexOf(name);
 const colorVars = (name) => { const i = idx(name) % 5; return `--c:var(--p${i});--cb:var(--p${i}-b)`; };
 const side = (name) => (idx(name) === 0 ? 'right' : 'left');
 const avatar = (name, cls = '') => `<span class="av ${cls}" style="${colorVars(name)}" aria-hidden="true">${esc(name[0].toUpperCase())}</span>`;
-const md = (s) => render(s, names()).replace(/class="mention" data-p="(\d+)"/g, (_, i) => `class="mention" style="--c:var(--p${i % 5})"`);
+const md = (s) => render(s, names(), { base: `/x/${encodeURIComponent(id)}` }).replace(/class="mention" data-p="(\d+)"/g, (_, i) => `class="mention" style="--c:var(--p${i % 5})"`);
 const byId = (mid) => doc.messages.find((m) => m.id === mid);
 const ref = (mid) => `<a class="ref" href="#${esc(mid)}">${esc(mid)}</a>`;
 const openThreads = () => doc.threads.filter((t) => t.outcome === null);

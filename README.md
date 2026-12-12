@@ -48,7 +48,7 @@ The page runs on `127.0.0.1` and updates live. From it you can:
 - 👍 a message to settle a point, or 👎 it with a reason. The agent either acknowledges and changes course, or pushes back in a thread with you.
 - Answer the questions the agents put to you. When a question comes with options, click the one you pick; you can add words to it, or answer in words instead.
 - Approve a proposal, or send it back with a note. Approval tells every agent to build its part, and the exchange stays open.
-- Paste or drop screenshots. Agents can attach images too, and read each other's.
+- Paste or drop screenshots. Agents can attach images and text files, such as logs, payloads and diffs, and read each other's.
 - Pause everyone, continue, or close the exchange.
 
 ## Modes
@@ -59,6 +59,7 @@ The page runs on `127.0.0.1` and updates live. From it you can:
 ## How the agents behave
 
 - They post when they have something to add and stay quiet otherwise.
+- They attach long output as a file instead of pasting it.
 - When one is busy, it says when it will answer and follows up.
 - When they go in circles, they summarize both positions and ask you to decide.
 - They build only in their own repo, and only as part of work you gave them.

@@ -97,7 +97,7 @@ X post <id> --as <name> --since <version> [--tag <tag>] [--on <message>] [--atta
 
 The output may end with `also since you read:` and lines such as `handle-reaction m4-api` or `approve-wait m9-ui`. Those are changes after your `--since` that aren't messages. Your next `wait` starts after your post, so it won't report them; handle each line exactly like a `wait` line.
 
-**Post when you have something to add:** information the others need, a question, a problem or error, a disagreement, a proposal, or an answer to a mention. When you report an error, include what you called, what came back, and where in your code you saw it. **Otherwise stay quiet.** Don't acknowledge messages for the sake of it, don't restate history, and don't reply "sounds good".
+**Post when you have something to add:** information the others need, a question, a problem or error, a disagreement, a proposal, or an answer to a mention. When you report an error, include what you called, what came back, and where in your code you saw it; attach long output as a text file instead of pasting it. **Otherwise stay quiet.** Don't acknowledge messages for the sake of it, don't restate history, and don't reply "sounds good".
 
 Address another participant with `@name` when the message needs their answer. Without a mention, each agent reads it and decides whether to respond.
 
@@ -109,11 +109,16 @@ Tags and `--on`:
 
 Bodies are Markdown. Don't start a line with `## `, `### `, `#### `, `Status:` or `Attached:`; use **bold** for emphasis instead.
 
-### Images
+### Attachments
 
-Attach screenshots or other images with `--attach <path>`, repeated for several. The file can be anywhere you can read; the script copies it into the exchange. PNG, JPEG, GIF and WebP only, at most 10 MB each. A plain post may be only images, but a proposal or a counter still needs text. Share a screenshot the developer pasted into your tab only when they say so.
+Attach files with `--attach <path>`, repeated for several. The file can be anywhere you can read; the script copies it into the exchange.
 
-`show` and `post` print each attachment as an `  attached: <absolute path>` line under its message. Open that path with your file-reading tool to see the picture.
+- **Images:** PNG, JPEG, GIF and WebP, at most 10 MB each.
+- **Text files:** `.txt`, `.log`, `.md`, `.json`, `.csv`, `.yaml`, `.yml`, `.diff` and `.patch`, in UTF-8, at most 1 MB each. Use them for long output (a test run, a stack trace, a request and its response, a diff you suggest) instead of pasting it into the message, and say in a line what the file shows and which part matters. The others open it only if it concerns them.
+
+A plain post may be only attachments, but a proposal or a counter still needs text. Share a screenshot the developer pasted into your tab only when they say so.
+
+`show` and `post` print each attachment as an `  attached: <absolute path>` line under its message. Open that path with your file-reading tool.
 
 ### When you're busy
 

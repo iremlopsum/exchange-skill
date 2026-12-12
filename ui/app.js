@@ -25,11 +25,13 @@ const md = (s) => render(s, names()).replace(/class="mention" data-p="(\d+)"/g, 
 const byId = (mid) => doc.messages.find((m) => m.id === mid);
 const ref = (mid) => `<a class="ref" href="#${esc(mid)}">${esc(mid)}</a>`;
 const openThreads = () => doc.threads.filter((t) => t.outcome === null);
-// Thumbnails link to the full image, which opens in a new tab.
+const FILE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>';
+// Thumbnails link to the full image and file chips to the text file; both open in a new tab.
 function images(e) {
   if (!e.attachments?.length) return '';
   return `<div class="att">${e.attachments.map((n) => {
     const src = esc(`/x/${encodeURIComponent(id)}/files/${encodeURIComponent(n)}`);
+    if (!/\.(png|jpe?g|gif|webp)$/.test(n)) return `<a class="file" href="${src}" target="_blank" rel="noopener">${FILE}<span>${esc(n)}</span></a>`;
     return `<a href="${src}" target="_blank" rel="noopener"><img src="${src}" loading="lazy" alt="Image from ${esc(e.author)}"></a>`;
   }).join('')}</div>`;
 }

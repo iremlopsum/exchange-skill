@@ -23,7 +23,7 @@ const OPTIONS = {
   timeout: { type: 'string' }, poll: { type: 'string' }, debounce: { type: 'string' },
   // Agents still on the v4 instructions pass --version; accepting it lets them reach the rejoin message.
   version: { type: 'string' },
-  attach: { type: 'string', multiple: true },
+  attach: { type: 'string', multiple: true }, option: { type: 'string', multiple: true }, choice: { type: 'string' },
   json: { type: 'boolean' }, foreground: { type: 'boolean' },
 };
 
@@ -174,10 +174,17 @@ const commands = {
       ...(also.length ? ['', 'also since you read:', ...also] : [])].join('\n'));
   },
   async ask(o, id) {
-    const d = await mutate(id, (x) => S.ask(x, { from: need(o.from, 'from'), text: text(o) }));
-    console.log(`question ${d.questions.at(-1).id} added`);
+    const d = await mutate(id, (x) => S.ask(x, { from: need(o.from, 'from'), text: text(o), options: o.option ?? [] }));
+    const q = d.questions.at(-1);
+    console.log(`question ${q.id} added${q.options.length ? ` with options ${S.optionLetters(q.options.length)}` : ''}`);
   },
-  async answer(o, id) { await mutate(id, (d) => S.answer(d, { qid: need(o.qid, 'qid'), text: text(o), via: need(o.via, 'via') })); console.log('answered'); },
+  async answer(o, id) {
+    const choice = o.choice ?? null;
+    // A picked option is an answer on its own; the developer's words are optional then.
+    const t = text(o, { required: choice === null });
+    await mutate(id, (d) => S.answer(d, { qid: need(o.qid, 'qid'), text: t, choice, via: need(o.via, 'via') }));
+    console.log('answered');
+  },
   async note(o, id) {
     const t = text(o, { required: !o.attach?.length });
     const via = need(o.via, 'via');

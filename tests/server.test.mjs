@@ -226,6 +226,22 @@ test('POST with a text or body field that is not a string returns 400 and change
   assert.equal(readExchange(id).meta.version, v);
 });
 
+test('POST answer with a choice picks that option, with or without text', async () => {
+  await mutate(id, (d) => S.ask(d, { from: 'web', text: 'Hooks or polling?', options: ['Hooks', 'Polling'] }));
+  await mutate(id, (d) => S.ask(d, { from: 'web', text: 'Retries?', options: ['None', 'Three'] }));
+  assert.equal((await action({ action: 'answer', qid: 'q1', choice: 'b' })).status, 200);
+  assert.equal((await action({ action: 'answer', qid: 'q2', choice: 'a', text: 'For now.' })).status, 200);
+  const d = readExchange(id);
+  assert.deepEqual(d.questions.map((q) => q.choice), ['b', 'a']);
+  assert.deepEqual(d.messages.slice(-2).map((m) => [m.via, m.body]), [['page', 'Picked (b) for q1: Polling'], ['page', 'Picked (a) for q2: None\n\nFor now.']]);
+});
+
+test('POST answer with a choice that is not text returns 400', async () => {
+  await mutate(id, (d) => S.ask(d, { from: 'web', text: 'Which?', options: ['A', 'B'] }));
+  for (const choice of [1, null, ['a']]) assert.equal((await action({ action: 'answer', qid: 'q1', choice, text: 'x' })).status, 400, JSON.stringify(choice));
+  assert.equal(readExchange(id).questions[0].state, 'open');
+});
+
 test('POST with Origin http://evil.example returns 403', async () => {
   const r = await action({ action: 'note', text: 'x' }, { origin: 'http://evil.example' });
   assert.equal(r.status, 403);

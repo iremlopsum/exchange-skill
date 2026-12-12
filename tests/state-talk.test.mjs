@@ -186,7 +186,7 @@ test('changesFor reads reactions, threads and proposals', () => {
 
 test('answer stores the developer text word for word and names the note', () => {
   let d = ask(P(), { from: 'web', text: 'Hooks\n  or polling?' });
-  assert.deepEqual(d.questions[0], { id: 'q1', state: 'open', from: 'web', after: 'm1-bff', text: 'Hooks or polling?', answer: null });
+  assert.deepEqual(d.questions[0], { id: 'q1', state: 'open', from: 'web', after: 'm1-bff', text: 'Hooks or polling?', options: [], answer: null, choice: null });
   assert.deepEqual(S.openQuestions(d).map((q) => q.id), ['q1']);
   const text = 'Hooks.  **Not** polling;\n\n- keep `GET /jobs` for  now';
   d = answer(d, { qid: 'q1', text, via: 'web-tab' });

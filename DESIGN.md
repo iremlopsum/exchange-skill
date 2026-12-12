@@ -202,7 +202,10 @@ created: 2026-12-10T09:12:00.000Z
 
 ## Questions for the developer
 
-- [open] q1 (api, after m12-api): Should a deleted note stay restorable for 30 days?
+- [answered] q1 (api, after m12-api): How long should a deleted note stay restorable? → m13-developer (b)
+  - (a) Not at all; delete it right away.
+  - (b) 30 days.
+- [open] q2 (ui, after m13-developer): Should the trash have its own page?
 
 ## Reactions
 
@@ -264,6 +267,10 @@ The empty list renders like this.
 
 Soft-delete notes and purge them after 30 days.
 
+### m13-developer (via page) · 2026-12-10T12:31Z · v20
+
+Picked (b) for q1: 30 days.
+
 ## Thread m3-developer (api) · v16
 
 Outcome: The agent was right. "Keep the empty body for now."
@@ -313,6 +320,10 @@ Status: open
   refuse any other id as not found, so no id can point outside the exchanges folder.
 - A message with images has an `Attached: <name>, <name>` line right after its heading, named
   `<message id>-<k>.<ext>`. The files are in `~/.claude/exchanges/<id>/files/`.
+- A question may list 2 to 6 options on indented lines under it, `  - (a) <text>`, lettered in
+  order. An answered question ends in `→ <note>`, the developer note that answered it, followed
+  by `(<letter>)` when the developer picked an option. The parser refuses an option out of order
+  and a recorded letter the question doesn't offer.
 - All writes go through `exchange.mjs`. It takes a lock and bumps `version` on every write.
 
 ## Flow
@@ -389,6 +400,21 @@ whether messages are about the same point.
 - The developer answers on the page or in a tab. The answer is stored word for word as a
   developer note and wakes every agent.
 - A question asked directly in an agent's tab, and the answer, also go into the file.
+- **Options** (v5.1). The developer's answers were sometimes misread: a reply of "1." needed
+  another agent to explain which option it meant, and "I'm open to your recommendation" was
+  read as the wrong option and corrected later. So an agent can give a question 2 to 6 options
+  (`ask --option <text>`, repeated), lettered (a) to (f). The agent ends the option it
+  recommends with "(recommended)".
+- On the page, an open question's options are buttons. A click fills the composer with
+  `/answer q<n> (<letter>) `, so the developer can add words before sending. **Answer in words**
+  stays for anything the options don't cover.
+- `answer --choice <letter>` (or `choice` in the page action) records the pick. The note starts
+  with `Picked (<letter>) for q<n>: <option text>`, written by the script like a thread outcome's
+  label, followed by the developer's own words unchanged. The words are optional with a choice.
+  The question row records the letter.
+- In a tab, the agent passes `--choice` only when the developer's reply clearly names one option,
+  and stores the reply itself word for word as the body. Otherwise it asks which option they
+  mean.
 
 ### Images
 The developer asked on 2026-12-10 that agents and the developer can share pictures: a screenshot
@@ -574,6 +600,7 @@ Rollout, as the developer chose:
   came from.
 - Ground claims in code, with file paths. When reporting an error, include what you called, what
   came back, and where in your code you saw it.
+- Give a question options when the developer has to choose between alternatives.
 - Post when you have something to add: information the others need, a question, a problem, a
   disagreement, a proposal, or a reply to a mention. Don't acknowledge for the sake of it, and
   don't restate history.

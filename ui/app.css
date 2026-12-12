@@ -130,6 +130,13 @@ a.ref:hover{text-decoration-color:currentColor}
 .card .btn{margin-top:8px}
 .card .from{color:var(--faint)}
 .card .acts{display:flex;gap:6px;flex-wrap:wrap}
+.opts{display:grid;gap:4px;margin-top:8px}
+.opt{display:block;width:100%;text-align:left;font:inherit;color:inherit;background:var(--raised);border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+button.opt{cursor:pointer}
+button.opt:hover{border-color:var(--muted)}
+.opt b{font-weight:500;color:var(--muted)}
+.opt.picked{border-color:rgba(242,226,139,.4);color:var(--text)}
+.opt.picked b{color:var(--dev)}
 .votes{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:4px}
 .votes li{display:flex;align-items:center;gap:8px;color:var(--muted)}
 .votes li i{width:8px;height:8px;border-radius:50%;background:var(--c)}

@@ -180,6 +180,16 @@ You may disagree with a developer note, a 👎 or a 👍 point. Open a thread wi
 
 Add it with `X ask <id> --from <name> --body-file -` (the question in a quoted heredoc) and keep working on everything else. The answer arrives as a developer note.
 
+When the developer has to choose between alternatives, list them as options, one `--option` each, 2 to 6 of them. They get the letters (a), (b), (c) and so on in order, and the developer picks one with a click on the page:
+
+```bash
+X ask <id> --from <name> --option 'The Mac app always uses the shared server.' --option 'A setting picks this Mac only or the shared server. (recommended)' --body-file - <<'EOF'
+Should the Mac app switch to the shared server?
+EOF
+```
+
+Make each option a complete answer on its own, and end the one you recommend with "(recommended)". Leave options out of an open question. When the developer picks an option, the answer note starts with `Picked (b) for q7:` and that option's text, followed by any words they added. Act on the picked option.
+
 If you ask the developer something directly in your tab, record it too: `X ask <id> --from <name> --body-file -`, then their answer with `X answer <id> --qid <q> --via <name>-tab --body-file -`, their words in a quoted heredoc.
 
 ## Developer messages in your tab
@@ -187,7 +197,7 @@ If you ask the developer something directly in your tab, record it too: `X ask <
 When the developer tells you something about the exchange in your tab, save it **word for word, never paraphrased**, with `--via <name>-tab`:
 
 - a note for everyone: `X note <id> --via <name>-tab --body-file -` (add `--attach <path>` for an image they pasted)
-- an answer to a question: `X answer <id> --qid <q> --via <name>-tab --body-file -`
+- an answer to a question: `X answer <id> --qid <q> --via <name>-tab --body-file -`. When the question has options and the developer picks one ("b", "the second one"), add `--choice <letter>`; their reply still goes in the body word for word. If you can't tell which option they mean, ask them, or ask them to pick it on the page; never record a guess
 - a reply in a thread: `X reply <id> --as developer --to <agent> --via <name>-tab --body-file -`
 - closing a thread: `X keep <id> --to <agent> --via <name>-tab --body-file -` (they keep their call) or `X yield …` (the agent was right), with their words
 - approving a proposal: `X approve <id> --on <p> --via <name>-tab`; sending one back: `X sendback <id> --on <p> --via <name>-tab --body-file -` with their note

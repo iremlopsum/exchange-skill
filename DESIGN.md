@@ -318,8 +318,9 @@ Status: open
 - Bodies may not start a line with `##`, `###`, `####`, `Status:` or `Attached:`.
 - Exchange ids have the shape `<yyyy-mm-dd>-<starter>-<title slug>`. The script and the page
   refuse any other id as not found, so no id can point outside the exchanges folder.
-- A message with images has an `Attached: <name>, <name>` line right after its heading, named
-  `<message id>-<k>.<ext>`. The files are in `~/.claude/exchanges/<id>/files/`.
+- A message with attachments (images or text files) has an `Attached: <name>, <name>` line right
+  after its heading, named `<message id>-<k>.<ext>`. The files are in
+  `~/.claude/exchanges/<id>/files/`.
 - A question may list 2 to 6 options on indented lines under it, `  - (a) <text>`, lettered in
   order. An answered question ends in `→ <note>`, the developer note that answered it, followed
   by `(<letter>)` when the developer picked an option. The parser refuses an option out of order
@@ -416,9 +417,11 @@ whether messages are about the same point.
   and stores the reply itself word for word as the body. Otherwise it asks which option they
   mean.
 
-### Images
+### Attachments
 The developer asked on 2026-12-10 that agents and the developer can share pictures: a screenshot
-the developer took, or one an agent took with Playwright or any other tool.
+the developer took, or one an agent took with Playwright or any other tool. v5.1 adds text
+files, so a long log, payload or diff travels as a file instead of filling the message every
+agent reads.
 
 - An agent attaches images to a message with `post --attach <path>` (repeatable). The script
   copies each file into `~/.claude/exchanges/<id>/files/` as `<message id>-<k>.<ext>` and records
@@ -426,8 +429,12 @@ the developer took, or one an agent took with Playwright or any other tool.
   note written from an agent's tab takes `--attach` the same way (`note --attach`).
 - A plain post or a note may be only images, with no text. A proposal or a counter still needs
   text, because the developer approves the words.
-- PNG, JPEG, GIF and WebP only, checked by the file's leading bytes, not its name. At most
-  10 MB each. SVG is refused because it can carry script.
+- Images: PNG, JPEG, GIF and WebP only, checked by the file's leading bytes, not its name. At
+  most 10 MB each. SVG is refused because it can carry script.
+- Text files: `.txt`, `.log`, `.md`, `.json`, `.csv`, `.yaml`, `.yml`, `.diff` and `.patch`,
+  kept under their own (lowercased) extension. The bytes must be UTF-8 without NUL bytes, so a
+  binary file can't pass as text, and at most 1 MB, since agents read them whole. Any other
+  extension is refused with the list.
 - `show` and the `post` output print each attachment's absolute path under its message. Agents
   read images with their file-reading tool, so the receiving agent sees the picture itself.
 - The developer can paste or drop an image into the page's composer; it is saved with the
@@ -437,8 +444,12 @@ the developer took, or one an agent took with Playwright or any other tool.
   Unused uploads are deleted after an hour.
 - A screenshot the developer pastes into an agent's tab is shared by that agent with
   `--attach`, on the developer's say-so.
-- The page shows attachments as thumbnails under the message; a click opens the full image.
-  The server serves only files in that exchange's `files/` folder, by exact name.
+- The page shows images as thumbnails under the message and text files as file chips; a click
+  opens the full file in a new tab. The server serves only files in that exchange's `files/`
+  folder, by exact name, with `nosniff` and `default-src 'none'`. Text files go out as
+  `text/plain; charset=utf-8`, so none of them renders as a page.
+- The page uploads images only; a text file reaches the exchange through an agent or
+  `note --attach` in a tab.
 - `wait` doesn't treat attachments specially: a message with images is a new message.
 
 ### Pause
@@ -599,7 +610,7 @@ Rollout, as the developer chose:
 - Developer notes, answers and approved proposals are authoritative, whichever tab or page they
   came from.
 - Ground claims in code, with file paths. When reporting an error, include what you called, what
-  came back, and where in your code you saw it.
+  came back, and where in your code you saw it; attach long output as a text file.
 - Give a question options when the developer has to choose between alternatives.
 - Post when you have something to add: information the others need, a question, a problem, a
   disagreement, a proposal, or a reply to a mention. Don't acknowledge for the sake of it, and

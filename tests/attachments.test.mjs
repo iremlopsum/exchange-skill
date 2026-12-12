@@ -90,6 +90,44 @@ test('a file over 10 MB is refused', () => {
   assertRefused(post(['--body', 'x', '--attach', big]));
 });
 
+test('post --attach copies a text file under its own extension', () => {
+  const log = fileIn('Test-Output.LOG', 'FAIL notes.test.ts\n  expected 404, got 500 — ü\n');
+  const json = fileIn('payload.json', '{"id": 7}');
+  const r = post(['--body', 'The run fails.', '--attach', log, '--attach', json]);
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual(readExchange(id).messages.at(-1).attachments, ['m2-web-1.log', 'm2-web-2.json']);
+  const file = join(attachmentsDir(id), 'm2-web-1.log');
+  assert.equal(readFileSync(file, 'utf8'), 'FAIL notes.test.ts\n  expected 404, got 500 — ü\n');
+  assert.match(r.out, new RegExp(`^  attached: ${resolve(file)}$`, 'm'));
+});
+
+test('every listed text extension is kept', () => {
+  const exts = ['txt', 'log', 'md', 'json', 'csv', 'yaml', 'yml', 'diff', 'patch'];
+  const r = post(['--body', 'All.', ...exts.flatMap((e) => ['--attach', fileIn(`f.${e}`, 'text')])]);
+  assert.equal(r.code, 0, r.err);
+  assert.deepEqual(readExchange(id).messages.at(-1).attachments, exts.map((e, i) => `m2-web-${i + 1}.${e}`));
+});
+
+test('a text-only post is allowed', () => {
+  assert.equal(post(['--attach', fileIn('out.txt', 'ok')]).code, 0);
+  assert.equal(readExchange(id).messages.at(-1).body, '');
+});
+
+test('a text file with a NUL byte or broken UTF-8 is refused', () => {
+  assertRefused(post(['--body', 'x', '--attach', fileIn('a.log', Buffer.from('ok\0ok'))]));
+  assertRefused(post(['--body', 'x', '--attach', fileIn('b.log', Buffer.from([0x6f, 0x6b, 0xff, 0xfe]))]));
+});
+
+test('a text file over 1 MB is refused, and other extensions are refused with the list', () => {
+  const big = fileIn('big.log', Buffer.alloc(1024 * 1024 + 1, 0x61));
+  const r = post(['--body', 'x', '--attach', big]);
+  assertRefused(r);
+  assert.match(r.err, /larger than 1 MB/);
+  const ts = post(['--body', 'x', '--attach', fileIn('notes.ts', 'export {}')]);
+  assertRefused(ts);
+  assert.match(ts.err, /\.txt, \.log, \.md, \.json, \.csv, \.yaml, \.yml, \.diff or \.patch/);
+});
+
 test('a post the exchange refuses leaves no file behind', () => {
   assert.equal(cli(['close', id]).code, 0);
   assertRefused(post(['--body', 'x', '--attach', PIXEL]));
@@ -110,9 +148,16 @@ test('parse refuses attachment names that are not this message\'s images', () =>
   let d = joinAll(peers());
   d = statePost(d, { name: 'web', body: 'x', attachments: ['m2-web-1.png'] });
   const text = serialize(d);
-  for (const bad of ['m2-web-1.svg', 'm3-web-1.png', '../m2-web-1.png', 'm2-web-1.png, m2-web-1.png']) {
+  for (const bad of ['m2-web-1.svg', 'm2-web-1.html', 'm2-web-1.ts', 'm3-web-1.png', '../m2-web-1.png', 'm2-web-1.png, m2-web-1.png']) {
     assert.throws(() => parse(text.replace('Attached: m2-web-1.png', `Attached: ${bad}`)), { code: 'bad_file' }, bad);
   }
+});
+
+test('text attachment names round-trip through parse and serialize', () => {
+  let d = joinAll(peers());
+  d = statePost(d, { name: 'web', body: 'Logs.', attachments: ['m2-web-1.log', 'm2-web-2.patch', 'm2-web-3.png'] });
+  d.meta.version += 1;
+  assert.deepEqual(parse(serialize(d)), d);
 });
 
 test('parse refuses an Attached line anywhere but right after a message heading', () => {
@@ -172,6 +217,16 @@ test('GET files/<name> serves the image with nosniff; ../ and unknown names are 
     assert.equal((await raw('GET', p)).status, 404, p);
   }
   assert.equal((await raw('GET', `/x/${id}/files/m2-web-1.png`, { headers: { host: 'evil.example' } })).status, 403);
+});
+
+test('GET files/<name> serves a text attachment as plain UTF-8 text with nosniff', async () => {
+  assert.equal(post(['--body', 'x', '--attach', fileIn('page.md', '<script>alert(1)</script> ü')]).code, 0);
+  const r = await raw('GET', `/x/${id}/files/m2-web-1.md`);
+  assert.equal(r.status, 200);
+  assert.equal(r.headers['content-type'], 'text/plain; charset=utf-8');
+  assert.equal(r.headers['x-content-type-options'], 'nosniff');
+  assert.equal(r.headers['content-security-policy'], "default-src 'none'");
+  assert.equal(r.buf.toString(), '<script>alert(1)</script> ü');
 });
 
 test('upload then note with the token attaches the image to the developer note', async () => {

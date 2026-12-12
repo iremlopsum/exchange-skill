@@ -25,7 +25,7 @@ test('parse reads messages, questions, reactions, proposals and threads', () => 
   assert.deepEqual(d.messages[3], { id: 'm4-developer', n: 4, author: 'developer', tag: null, ref: null, via: 'page',
     at: '2026-12-08T17:03Z', v: 11, attachments: [], body: 'Yes, uploads can go straight to the bucket.' });
   assert.equal(d.messages[7].body, '');
-  assert.deepEqual(d.questions[1], { id: 'q2', state: 'answered', from: 'web', after: 'm2-web', text: 'Can uploads skip bff?', answer: 'm4-developer' });
+  assert.deepEqual(d.questions[1], { id: 'q2', state: 'answered', from: 'web', after: 'm2-web', text: 'Can uploads skip bff?', options: [], answer: 'm4-developer', choice: null });
   assert.deepEqual(d.reactions[0], { entry: 'm2-web', kind: 'up', state: null, reason: null, v: 9 });
   assert.equal(d.reactions[1].reason, 'Twelve hours is fine\nfor internal users.');
   assert.equal(d.reactions[1].state, 'handled');

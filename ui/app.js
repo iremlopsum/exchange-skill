@@ -202,6 +202,20 @@ function proposalCard(p) {
     <small>${esc(first.slice(0, 120))}</small>${rows}${acts}</div>`;
 }
 
+// An option button fills the composer with "/answer q<n> (<letter>) ", so the developer
+// can add words before sending. A page from an older server has no options on its questions.
+function questionCard(q) {
+  const open = q.state === 'open';
+  const opts = q.options ?? [];
+  const key = (i) => String.fromCharCode(97 + i);
+  const list = opts.length ? `<div class="opts">${opts.map((t, i) => (open
+    ? `<button class="opt" data-answer="${q.id}" data-choice="${key(i)}"><b>(${key(i)})</b> ${esc(t)}</button>`
+    : `<span class="opt${q.choice === key(i) ? ' picked' : ''}"><b>(${key(i)})</b> ${esc(t)}</span>`)).join('')}</div>` : '';
+  const status = open ? `From ${esc(q.from)}` : q.choice ? `Answered: (${q.choice})` : 'Answered';
+  const btn = open ? `<button class="btn" data-answer="${q.id}">${opts.length ? 'Answer in words' : 'Answer'}</button>` : '';
+  return `<div class="card ${open ? 'open' : 'closed'}">${esc(q.text)}${list}<small>${status}</small>${btn}</div>`;
+}
+
 function drawSide() {
   let html = '<div class="sect"><h2>Proposals</h2>';
   const groups = [['open', 'Open'], ['waiting', 'Waiting for you'], ['approved', 'Approved']];
@@ -211,7 +225,7 @@ function drawSide() {
     if (rows.length) html += `<h3>${title}</h3>${rows.map(proposalCard).join('')}`;
   }
   html += '</div><div class="sect"><h2>Your questions</h2>';
-  html += doc.questions.length ? doc.questions.slice().reverse().map((q) => `<div class="card ${q.state === 'open' ? 'open' : 'closed'}">${esc(q.text)}<small>${q.state === 'open' ? `From ${esc(q.from)}` : 'Answered'}</small>${q.state === 'open' ? `<button class="btn" data-answer="${q.id}">Answer</button>` : ''}</div>`).join('') : '<p class="empty">None so far.</p>';
+  html += doc.questions.length ? doc.questions.slice().reverse().map(questionCard).join('') : '<p class="empty">None so far.</p>';
   html += '</div>';
   const ups = doc.reactions.filter((r) => r.kind === 'up').length, downs = doc.reactions.filter((r) => r.kind === 'down').length;
   html += `<div class="sect"><h2>Your reactions</h2><div class="tally"><span><b>${ups}</b> approved</span><span><b>${downs}</b> disapproved</span></div></div>`;
@@ -328,7 +342,7 @@ document.addEventListener('click', async (ev) => {
     whyOpen = null;
     await act('react', { entry: d.sendDown, kind: 'down', reason: reason || null });
   } else if (d.answer) {
-    setComposer(`/answer ${d.answer} `);
+    setComposer(`/answer ${d.answer} ${d.choice ? `(${d.choice}) ` : ''}`);
   } else if (d.approve) {
     await act('approve', { entry: d.approve });
   } else if (d.sendback) {

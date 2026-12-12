@@ -5,6 +5,30 @@
 const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
+const letters = (n) => {
+  const xs = Array.from({ length: n }, (_, i) => `(${String.fromCharCode(97 + i)})`);
+  return `${xs.slice(0, -1).join(', ')} and ${xs.at(-1)}`;
+};
+
+// "/answer [q<n>] [(<letter>)] [words]". The question defaults to the first open one, and
+// "(b)" picks an option only when that question has options; otherwise it's part of the words.
+export function parseAnswer(rest, questions) {
+  const m = /^(q\d+)(?:\s+|$)([\s\S]*)$/.exec(rest);
+  const qid = m ? m[1] : questions.find((q) => q.state === 'open')?.id;
+  if (!qid) return { error: 'There is no open question to answer.' };
+  let text = (m ? m[2] : rest).trim();
+  const options = questions.find((q) => q.id === qid)?.options ?? [];
+  let choice = null;
+  const c = options.length ? /^\(([a-z])\)(?:\s+|$)([\s\S]*)$/.exec(text) : null;
+  if (c) {
+    if (c[1].charCodeAt(0) - 97 >= options.length) return { error: `${qid} offers ${letters(options.length)}.` };
+    choice = c[1];
+    text = c[2].trim();
+  }
+  if (!choice && !text) return { error: `Write the answer after /answer ${qid}${options.length ? ', or pick an option like (a)' : ''}.` };
+  return { qid, choice, text };
+}
+
 export function initComposer({ exchangeId, getDoc, act, showError, removeParticipant, colorVars, avatar, esc, listNames, roleLabel }) {
   const $ = (s) => document.querySelector(s);
   const active = () => getDoc().participants.filter((p) => p.state !== 'left');
@@ -211,11 +235,9 @@ export function initComposer({ exchangeId, getDoc, act, showError, removePartici
       if (!m) { showError('Write /sendback, the proposal, then what should change, for example /sendback m14-api Split the migration out.'); return; }
       ok = await act('sendback', { entry: m[1], text: m[2] });
     } else if (/^\/answer(\s|$)/.test(v)) {
-      const rest = v.slice(7).trim();
-      const m = /^(q\d+)\s+([\s\S]+)$/.exec(rest);
-      const qid = m ? m[1] : getDoc().questions.find((q) => q.state === 'open')?.id;
-      if (!qid) { showError('There is no open question to answer.'); return; }
-      ok = await act('answer', { qid, text: m ? m[2] : rest });
+      const a = parseAnswer(v.slice(7).trim(), getDoc().questions);
+      if (a.error) { showError(a.error); return; }
+      ok = await act('answer', a.choice ? { qid: a.qid, choice: a.choice, text: a.text } : { qid: a.qid, text: a.text });
     } else if (v.startsWith('/')) { showError(`Unknown command ${v.split(' ')[0]}. ${COMMANDS}`); return; }
     else ok = await sendNote(v);
     if (ok) { input.value = ''; updateHint(); }
